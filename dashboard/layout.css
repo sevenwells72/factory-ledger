@@ -79,7 +79,7 @@ html[data-layout=new] {
   }
 }
 html[data-layout=new] {
-  & :is(.today-tile-section,#section-finished-goods,#section-batches,#section-ingredients,#attention-strip-note,.att-icon,.att-flag,li:has(> [data-attention=lowStock])) {display:none}
+  & :is(.today-tile-section,#section-finished-goods,#section-batches,#section-ingredients,#attention-strip-note,.att-icon,.att-flag) {display:none}
   &:lang(en) .att-stale [data-es], &:lang(es) .att-stale [data-en] {display:none}
   & #tab-operations {max-width:1480px;margin:auto}
   & #tab-operations .section {padding:16px 20px;border-radius:16px;margin-bottom:16px}
@@ -94,6 +94,7 @@ html[data-layout=new] {
   & #attention-strip .attention-chip:not([data-check=attention]) {min-height:48px;padding:8px}
   & #attention-strip .attention-chip:not([data-check=attention]) .att-count {font-size:15px}
   & #attention-strip [data-check=failed] {border-left:4px solid var(--warning)}
+  & .supplies-subtabs {flex-wrap:wrap}
   & #clear-line {grid-column:1/-1}
   & #clear-line summary {cursor:pointer;color:var(--fl-link);padding:12px 0;min-height:48px}
   & #clear-line ul {list-style:none;padding:0;display:grid;gap:6px}

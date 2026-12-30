@@ -317,5 +317,8 @@
       layout.count('stock',null);layout.floorStock?.(null);render();api.setRefreshFailed('stock-overview',true);return false;
     }
   }
-  layout.stock={init,load};
+  function select(key){
+    if(Object.hasOwn(names,key))$('#tab-stock [data-view="'+key+'"]').click();
+  }
+  layout.stock={init,load,select};
 })(globalThis);

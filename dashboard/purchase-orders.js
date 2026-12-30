@@ -192,7 +192,7 @@
       }
     }
     field(form,request,'note',t('Optional note','Nota opcional')).maxLength=2000;
-    button(form,cancel?t('Go back, keep the order','Volver y conservar el pedido'):t('Go back','Volver'),()=>show(record));
+    button(form,cancel?t('Go back, keep the order','Volver y conservar el pedido'):t('Go back','Volver'),()=>{if(globalThis.FLLayout?.work?.mayLeave(form)!==false)show(record);});
     button(form,cancel?t('Cancel this order','Cancelar este pedido'):t('Save changes','Guardar cambios'),async()=>{
       if(form.disabled)return;
       form.disabled=true;
@@ -223,7 +223,7 @@
   function show(record) {
     clear(); active = record;
     const f = record.form;
-    button(root,t('Back to list','Volver a la lista'),()=>load());
+    button(root,t('Back to list','Volver a la lista'),()=>{if(globalThis.FLLayout?.work?.mayLeave(root)!==false)load();});
     if (record.finished_at) {
       const paper = el('article',undefined,root); paper.className = 'paper';
       el('h2',t('Purchase order','Pedido de compra')+' · '+(f.number || '—'),paper);
@@ -276,17 +276,28 @@
     field(form,f,'note',t('Internal note','Nota interna'));
     const items = el('div',undefined,form);
     const refreshWeights=[];
+    // Keep controls on surviving lines, including their original values
+    // for the unsaved-work check if an extra line is added then removed.
+    const rows = new WeakMap();
     function draw() {
       refreshWeights.length=0;
       items.replaceChildren();
       f.items.forEach((item,index) => {
-        const box = el('fieldset',undefined,items);
-        el('legend',t('Line ','Línea ')+(index+1),box);
-        refreshWeights.push(productLine(box,item));
-        button(box,t('Remove line','Quitar línea'),()=>{ f.items.splice(index,1); draw(); });
+        if (!globalThis.FLLayout || !rows.has(item)) {
+          const box = el('fieldset',undefined,items);
+          const legend = el('legend',undefined,box);
+          const refresh = productLine(box,item);
+          button(box,t('Remove line','Quitar línea'),()=>{ f.items.splice(f.items.indexOf(item),1); draw(); });
+          rows.set(item,{box,legend,refresh});
+        }
+        const {box,legend,refresh} = rows.get(item);
+        if (!box.parentNode) items.append(box);
+        legend.textContent=t('Line ','Línea ')+(index+1);
+        refreshWeights.push(refresh);
       });
     }
     draw();
+    globalThis.FLLayout?.work?.lines(form,()=>f.items);
     button(form,t('Add product','Agregar producto'),()=>{f.items.push({}); draw();});
     async function save(finish,discard_reason) {
       if (form.disabled || (finish && !confirm(t('Finish purchase order?','¿Finalizar el pedido de compra?')))) return;

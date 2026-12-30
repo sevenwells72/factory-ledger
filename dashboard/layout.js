@@ -139,7 +139,6 @@
           a.append(health);health.hidden=false;health.ariaLabel=t(english,spanish);
           a.addEventListener('click',e=>{e.preventDefault();if(e.target!==health&&!health.contains(e.target))health.click();$('#fl-drawer-close').click();});
         }
-        if(url.endsWith('new')&&main)a.onclick=e=>{e.preventDefault();$('#fl-drawer-close').click();$('#so-new-btn').click();};
         list.append(a);
       }
       b.onclick=()=>{
@@ -241,7 +240,7 @@
         if(target.searchParams.get('section')==='stock'){
           target.searchParams.delete('section');target.searchParams.delete('view');
         }
-        location.assign(target);
+        if(root.FLLayout.work?.mayLeave()!==false)location.assign(target);
       };user.append(reset);
     }
     function themeLabel(){
@@ -263,9 +262,38 @@
     const banner=$('#fl-environment-banner');
     if(banner)banner.textContent=banner.textContent.split(' / ')[html.lang==='es'?1:0]||banner.textContent;
   }
+  // Keep links usable in new tabs. In this tab, reuse the dashboard's
+  // existing tab handler so switching sections never tears down a form.
+  function navigate(event){
+    if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    const link=event.target.closest('a[href]');
+    if(!link||link.hasAttribute('download')||(link.target&&link.target!=='_self'))return;
+    const target=new URL(link.href);
+    if(!/^https?:$/.test(target.protocol))return;
+    if(target.origin===location.origin){
+      if(target.pathname===location.pathname&&target.search===location.search&&target.hash)return;
+      if(main&&['/','/index','/index.html'].includes(target.pathname)){
+        const section=target.searchParams.get('section')||(link.matches('.fl-brand,.fl-topbar-brand')?'operations':null);
+        const tab=section&&$('.tab[data-tab="'+CSS.escape(section)+'"]');
+        if(tab){
+          event.preventDefault();
+          $('#fl-drawer-close').click();
+          tab.click();
+          if(section==='stock'&&target.searchParams.has('view'))root.FLLayout.stock.select(target.searchParams.get('view'));
+          const show=target.searchParams.get('show');
+          if(show==='overdue')root.FLLayout.showOverdue();
+          if(show==='new'&&$('#so-modal-overlay').classList.contains('hidden'))$('#so-new-btn').click();
+          root.scrollTo(0,0);
+          return;
+        }
+      }
+    }
+    if(root.FLLayout.work?.mayLeave()===false)event.preventDefault();
+  }
   function start(){
+    doc.addEventListener('click',navigate);
     pageLabels();top();renderMenu();
-    for(const link of doc.querySelectorAll('#fl-topbar .fl-record-btn,#fl-sidebar .fl-brand')){
+    for(const link of doc.querySelectorAll('#fl-topbar .fl-record-btn,#fl-sidebar .fl-brand,.fl-topbar-brand')){
       link.href=url(link.href);
     }
     if(!main){

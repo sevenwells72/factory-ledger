@@ -46,7 +46,7 @@
         const extra=kind==='product'&&item.kosher_tier==='extra_kosher',text=item.label||item.name;
         const b=ui.el('button',extra?text.replace(/\s*[—-]\s*EXTRA-KOSHER\s*(?:\(SS\))?/gi,'').trim():text,list);b.type='button';
         if(extra){b.className='extra-kosher-choice';const tag=ui.el('span',' EXTRA-KOSHER',b);tag.className='product-tier';}
-        b.onclick=()=>select(item);
+        b.onclick=()=>{globalThis.FLLayout?.work?.pick(input);select(item);};
       }
       if(rows.length===8){const more=ui.el('button',ui.t('More matches','Más resultados'),list);more.type='button';more.onclick=()=>find(offset+8);}
       if(offset===0&&missing)missing({query:input.value.trim(),host:list});
@@ -117,7 +117,7 @@
     }
     const label=ui.el('label',ui.t('Office action','Acción de oficina'),content),selector=ui.el('select',undefined,label);selector.id='office-action';
     for(const [key,en,es] of available){ui.el('option',ui.t(en,es),selector).value=key;}
-    selector.value=action;selector.onchange=()=>{action=selector.value;render();};
+    selector.value=action;selector.onchange=()=>{if(globalThis.FLLayout?.work?.mayLeave()===false){selector.value=action;return;}action=selector.value;render();};
     if(action==='approve_so' && initial.has('review')){
       // The dashboard has already reviewed the lines. Prepare the normal
       // Office ticket once, after permissions load, without reloading the PO.
@@ -378,6 +378,7 @@
         selected,openList:initial.get('drafts')==='1'});
       initial.delete('drafts');
     }
+    if(readyIntent && action==='mark_order_ready')globalThis.FLLayout?.work?.mark(form);
     form.onsubmit=async e=>{
       e.preventDefault();if(customerOpen){ui.notice(ui.t('Finish or cancel the new customer first.','Termina o cancela el cliente nuevo primero.'));return;}invalidate();const version=revision;busy(true);
       try{
@@ -430,7 +431,7 @@
           onFailure:error=>{if(action==='create_customer')offerExistingCustomer(error.result);
             // More shipped since the order was loaded: FL asks for the reason, so show the box for it.
             if(error.result?.detail?.error_code==='DROP_REASON_REQUIRED'&&askWhyDropped){askWhyDropped(true);form.hidden=false;}},
-          onRecorded:()=>{const another=ui.el('button',ui.t('Another office action','Otra acción de oficina'),draft);another.type='button';another.onclick=render;}
+          onRecorded:()=>{globalThis.FLLayout?.work?.saved(form);const another=ui.el('button',ui.t('Another office action','Otra acción de oficina'),draft);another.type='button';another.onclick=render;}
         });draft.scrollIntoView({block:'start'});
       }catch(error){ui.failure(error);}finally{busy(false);}
     };

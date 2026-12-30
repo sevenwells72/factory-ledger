@@ -98,7 +98,7 @@
           try {
             const result=await ui.request('/receive/delivery',request);
             if(ended)return;
-            ended=true; draft.replaceChildren();
+            ended=true; globalThis.FLLayout?.work?.saved(form); draft.replaceChildren();
             document.getElementById('notice').hidden=true;
             ui.el('h2',t('Delivery recorded','Entrega registrada')+' · '+result.receipt_number,draft);
             const link=ui.el('a',t('Open whole receipt','Abrir recibo completo'),draft);

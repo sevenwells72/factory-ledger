@@ -76,7 +76,7 @@
                          'Guardado por ' + row.saved_name + ' · ' + ui.plantTime(row.saved_at, 'es')), card);
         button(card, 'Open draft', 'Abrir borrador', async () => {
           const next = await ui.request('/order-drafts/' + row.id);
-          if (form.isConnected) show(next);
+          if (form.isConnected && globalThis.FLLayout?.work?.mayLeave(form)!==false) show(next);
         });
       }
       list.scrollIntoView({block:'start'});
@@ -125,7 +125,11 @@
         for (const key of ['quantity','unit','unit_price']) item.inputs[key].value = line[key];
       });
     }
+    function rememberLines(){
+      globalThis.FLLayout?.work?.lines(form,rows);
+    }
     status();
+    rememberLines();
     const id = saved?.id || crypto.randomUUID();
     // Keep the exact request in this form only. A retry must resolve its
     // version before any newer text can be submitted against that draft.
@@ -167,6 +171,8 @@
         file.value = '';
         list.hidden = true;
         status();
+        globalThis.FLLayout?.work?.saved(form);
+        rememberLines();
         return {id, version:saved.version};
       } finally { saving = false; form.inert = false; }
     }
