@@ -80,6 +80,11 @@
   function renderMenu(section){
     const id=person(), groups=menu(id), floor=id==='Arturo';
     html.toggleAttribute('data-floor',floor);
+    const mobile=floor&&drawer.matches;
+    if(mobile){
+      groups.more.push(...groups.production);
+      delete groups.production;
+    }
     const path=main?'?section='+(section||params.get('section')||'operations'):file+'.html';
     const nav=$('.fl-sidebar-scroll');
     const health=$('#health-badge');
@@ -125,10 +130,23 @@
     }
     if(health&&!health.isConnected){health.hidden=true;nav.append(health);}
     expand(active);
+    const bottom=$('#fl-tabbar');
+    bottom.replaceChildren();
+    if(mobile){
+      for(const [key,label] of [['home',t('Home','Inicio')],['stock',t('Stock','Inventario')],['ship',t('Orders','Pedidos')],['alerts',t('Alerts','Alertas')],['more',t('More','Más')]]){
+        const href=sections[key][3]||(key==='ship'?'?section=orders':null);
+        const item=doc.createElement(href?'a':'button');
+        item.innerHTML=icon(sections[key][2])+label+badge(key);
+        if(active===key)item.setAttribute('aria-current','page');
+        if(href)item.href='./'+href;
+        else item.onclick=()=>{expand(key);$('#fl-menu-btn').click();};
+        bottom.append(item);
+      }
+    }
     Object.entries(counts).forEach(([k,n])=>count(k,n));
     root.FLLayout.active=active;
     root.FLLayout.expand=expand;
-    root.FLLayout.floorMenu?.(floor,active,groups);
+
   }
   function top(){
     const lang=$('#language')||doc.createElement('button');
@@ -165,6 +183,7 @@
   }
   function start(){
     top(); renderMenu();
+    drawer.addEventListener('change',()=>renderMenu(new URLSearchParams(location.search).get('section')));
     root.addEventListener('fl-tab-change',e=>renderMenu(e.detail));
     root.FLPersonSelect?.on(()=>renderMenu(new URLSearchParams(location.search).get('section')));
     root.addEventListener('ledger-language',()=>{
@@ -178,7 +197,7 @@
       new MutationObserver(update).observe(notices,{attributes:true,childList:true});update();
     }
     if(main&&params.get('show')){
-      const open={new:'so-new-btn',health:'health-badge'}[params.get('show')];
+      const open={new:'so-new-btn',health:'health-badge',overdue:'so-tab-overdue'}[params.get('show')];
       if(open)$('#'+open)?.click();
       const url=new URL(location.href);url.searchParams.delete('show');history.replaceState({},'',url);
     }

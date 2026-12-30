@@ -6997,6 +6997,7 @@
       refreshIngredients(options),
     ];
 
+    if(window.FLLayout)ops.push(window.FLLayout.entered(fetchAPI,plantToday(),()=>run===state.refreshRun));
     // Always load activity data too (even if tab not visible) so it's ready
     ops.push(refreshShipments(options));
     ops.push(refreshReceipts(options));
