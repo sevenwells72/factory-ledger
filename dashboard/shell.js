@@ -41,10 +41,11 @@
     function close() { generation++; results.classList.add('hidden'); input.setAttribute('aria-expanded','false'); input.removeAttribute('aria-activedescendant'); active=-1; }
     function select(record) {
       close();
+      if ((!dashboard || record.type==='receipt') && window.FLLayout?.work?.mayLeave()===false) return;
       if (record.type==='receipt') FLReceipts.open(record.number);
       else if (dashboard) window.dispatchEvent(new CustomEvent('fl-search-select',{detail:record}));
       else {
-        const url=new URL('/',location.href); url.searchParams.set('searchRecord',JSON.stringify(record)); location.assign(url);
+        const url=new URL('/',location.href); url.searchParams.set('searchRecord',JSON.stringify(record)); location.assign(window.FLLayout?.url(url)||url);
       }
     }
     function highlight(index) {

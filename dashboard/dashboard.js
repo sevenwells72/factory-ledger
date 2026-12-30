@@ -735,7 +735,11 @@
   // switch tabs through exactly the same path as a tab click — including the
   // Recent Entries polling start/stop, which a hand-rolled switch would miss.
   function activateTab(target, options = {}) {
-    const route=new URL(location.href);route.searchParams.set('section',target);route.searchParams.delete('searchRecord');history.replaceState({},'',route);
+    const route=new URL(location.href);
+    route.searchParams.set('section',target);
+    route.searchParams.delete('searchRecord');
+    if(globalThis.FLLayout&&target!=='stock')route.searchParams.delete('view');
+    history.replaceState({},'',route);
     state.currentTab = target;
     window.dispatchEvent(new CustomEvent('fl-tab-change', { detail: target }));
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === target));
@@ -1874,6 +1878,16 @@
     return input.value;
   }
 
+  // A direct link and an in-page shortcut describe the same plant calendar day.
+  function setDailyEntriesScope(params) {
+    const day = params.get('day');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) return;
+    document.getElementById('daily-entries-date').value = day;
+    const mode = document.getElementById('daily-entries-mode');
+    mode.value = params.get('mode') === 'entered' ? 'entered' : 'event';
+    return mode;
+  }
+
   async function refreshDailyEntries({ headers } = {}) {
     const latest = beginLoad('daily-entries-error');
     hideError('daily-entries-error');
@@ -2105,8 +2119,18 @@
   function openSearchRecord(record, options = {}) {
     if (record.type === 'product') { openProductPanel(record.id, record.name, options); document.getElementById('lot-panel-close').focus(); }
     else if (record.type === 'lot') { openLotPanel(record.name, record.id, options); document.getElementById('lot-panel-close').focus(); }
-    else if (record.type === 'order') { activateTab('orders', options); openOrderDetail(Number(record.id), options); }
+    else if (record.type === 'order') {
+      const detail = document.getElementById('order-detail-view');
+      if (globalThis.FLLayout?.work?.dirty(detail)) {
+        if (Number(record.id) === state.currentOrderDetail?.order_id) return activateTab('orders', options);
+        if (!FLLayout.work.mayLeave(detail)) return;
+      }
+      activateTab('orders', options);
+      openOrderDetail(Number(record.id), options);
+    }
     else if (record.type === 'customer') {
+      const list = document.getElementById('orders-list-view');
+      if (globalThis.FLLayout?.work?.mayLeave(list) === false) return;
       activateTab('orders', options);
       document.getElementById('orders-customer-search').value = record.name;
       ordersSearchChanged();
@@ -2330,6 +2354,7 @@
   }
 
   function closeNoteModal() {
+    globalThis.FLLayout?.work?.saved(document.getElementById('note-modal-overlay'));
     document.getElementById('note-modal-overlay').classList.add('hidden');
     state.editingNoteId = null;
   }
@@ -2404,9 +2429,10 @@
 
     const prevSave = beginSubmit(saveBtn, 'Saving\u2026');
     try {
+      let response;
       if (state.editingNoteId) {
         // Update
-        await FL.fetchWithTimeout(API_BASE + '/notes/' + state.editingNoteId, {
+        response = await FL.fetchWithTimeout(API_BASE + '/notes/' + state.editingNoteId, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json', 'X-API-Key': await FLDashboard.key() },
           body: JSON.stringify(payload),
@@ -2414,12 +2440,13 @@
       } else {
         // Create
         payload.category = category;
-        await FL.fetchWithTimeout(API_BASE + '/notes', {
+        response = await FL.fetchWithTimeout(API_BASE + '/notes', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-API-Key': await FLDashboard.key() },
           body: JSON.stringify(payload),
         });
       }
+      if (globalThis.FLLayout && !response.ok) throw new Error('HTTP ' + response.status);
       closeNoteModal();
       refreshNotes();
     } catch (err) {
@@ -2701,7 +2728,7 @@
   // Someone is in the list: focus in it, an order opened, an explanation open, or a Ready tick being saved.
   function ordersListInUse() {
     const list = document.getElementById('orders-list-view');
-    return Boolean(state.orderReadyWrites.size || list?.contains(document.activeElement) || list?.querySelector('.order-lines-row:not(.hidden), .so-explanation:not([hidden])'));
+    return Boolean(globalThis.FLLayout?.work?.dirty(list) || state.orderReadyWrites.size || list?.contains(document.activeElement) || list?.querySelector('.order-lines-row:not(.hidden), .so-explanation:not([hidden])'));
   }
 
   function refreshOrdersQuietly() {
@@ -3710,6 +3737,7 @@
       }
       if (newLines.length) { receipts.push((await recordOrderTicket(base + '/lines/prepare', { lines: newLines }, samePerson)).receipt_number); saved += 1; }
       if (header) { receipts.push((await recordOrderTicket(base + '/header/prepare', header, samePerson)).receipt_number); saved += 1; }
+      globalThis.FLLayout?.work?.saved(container);
       const done = total === 1 ? `Saved. Receipt ${receipts[0]}.` : `Saved ${total} changes. Receipts ${receipts.join(', ')}.`;
       try { await refreshOrderDetail(order.order_id, done); }
       catch (_) { setOrderDetailMessage(container, done + ' The page could not refresh; reload it to see the saved order.', 'success'); }
@@ -3856,6 +3884,8 @@
     const saveBtn = container.querySelector('.order-save-btn');
     if (saveBtn) {
       const order = state.currentOrderDetail;
+      globalThis.FLLayout?.work?.watch(saveBtn, () =>
+        container.querySelectorAll('.order-new-line, .order-line-edit-row.is-cancelling').length);
       const recalc = () => recalcOrderEditTotals(container, order);
       container.querySelectorAll('.order-line-cancel-btn').forEach(btn => btn.addEventListener('click', () => {
         const row = container.querySelector(`tr.order-line-edit-row[data-line-id="${CSS.escape(btn.dataset.lineId)}"]`);
@@ -4602,6 +4632,9 @@
   }
 
   function closeOrderDetail() {
+    const editor = document.getElementById('order-detail-container');
+    if (globalThis.FLLayout?.work?.mayLeave(editor) === false) return;
+    globalThis.FLLayout?.work?.saved(editor);
     SOList.closeExplanation();
     FLDesign.setRecord(null);
     const listView = document.getElementById('orders-list-view');
@@ -4618,6 +4651,17 @@
   }
 
   function initOrders() {
+    if (globalThis.FLLayout) FLLayout.showOverdue = () => {
+      // Returning to an unfinished order takes priority over the list shortcut.
+      const detail = document.getElementById('order-detail-view');
+      if (FLLayout.work.dirty(document.getElementById('orders-list-view'))) return;
+      if (!detail.classList.contains('hidden')) {
+        if (FLLayout.work.dirty(detail)) return;
+        closeOrderDetail();
+      }
+      clearOrdersFilters();
+      selectOrdersTab('overdue');
+    };
     state.ordersTab = 'open';
     let searchTimer;
     document.querySelectorAll('[data-orders-tab]').forEach(button => {
@@ -4926,6 +4970,7 @@
   }
 
   function closeErModal() {
+    globalThis.FLLayout?.work?.saved(document.getElementById('er-modal-overlay'));
     document.getElementById('er-modal-overlay').classList.add('hidden');
     state.erEditing = null;
     erResetIntake();
@@ -5090,6 +5135,7 @@
   }
 
   async function erStartReview(extractResponse) {
+    globalThis.FLLayout?.work?.mark(document.getElementById('er-modal-overlay'));
     state.erIntake = {
       documentId: extractResponse.document_id,
       storagePath: extractResponse.storage_path,
@@ -5627,6 +5673,7 @@
   }
 
   function closeSoModal() {
+    globalThis.FLLayout?.work?.saved(document.getElementById('so-modal-overlay'));
     document.getElementById('so-modal-overlay').classList.add('hidden');
     soResetIntake();
   }
@@ -5661,6 +5708,7 @@
       return;
     }
     if (soUpload) URL.revokeObjectURL(soUpload.url);
+    globalThis.FLLayout?.work?.watch(document.getElementById('so-modal-overlay'), () => soUpload);
     const upload = soUpload = {url:URL.createObjectURL(file), mime};
     soExtractStatus(`Uploading <strong>${escHtml(file.name)}</strong>… (nothing is created yet)`);
     const form = new FormData();
@@ -5737,6 +5785,7 @@
     if (!saved || saved.review !== review) return;
     sessionStorage.removeItem('fl-edit-po');
     await openSoModal();
+    globalThis.FLLayout?.work?.mark(document.getElementById('so-modal-overlay'));
     const intake = state.soIntake = saved.intake;
     intake.poolIds = new Set(intake.match.prior_sales_product_ids || []);
     renderSoReview();
@@ -6104,7 +6153,8 @@
       try {
         const review = crypto.randomUUID();
         sessionStorage.setItem('fl-reviewed-po', JSON.stringify({review, payload, intake}));
-        location.assign(FLReceipts.page('office.html', {action:'approve_so', document:intake.documentId, review}));
+        const target = FLReceipts.page('office.html', {action:'approve_so', document:intake.documentId, review});
+        location.assign(globalThis.FLLayout?.url(target) || target);
       } catch (_) {
         showError('so-review-error', 'Could not open the draft. Allow storage in this tab and try again.');
         btn.disabled = false;
@@ -6182,6 +6232,7 @@
       // Archived (products.active=false): hidden and never counted as low stock.
       if (item.active === false && !includeArchived) return false;
       seen.add(item.product_id);
+      if (tab === 'low') return item.is_low;
       if (tab === 'ingredients') return item.category === 'ingredient';
       if (tab === 'packaging') return item.category === 'packaging' || item.category === 'consumable';
       return true;
@@ -6370,7 +6421,7 @@
     const container = document.getElementById('supplies-inventory-table');
     if (!state.supplies.inventoryLoaded) return;
     const query = document.getElementById('supplies-search').value.trim().toLowerCase();
-    const showArchived = FLArchive.showArchived('supplies');
+    const showArchived = state.supplies.inventoryTab !== 'low' && FLArchive.showArchived('supplies');
     const canArchive = FLArchive.canArchive();
     const rows = supplyItemsForTab(undefined, showArchived).filter(item => item.name.toLowerCase().includes(query));
     if (rows.length === 0) {
@@ -6577,6 +6628,7 @@
   }
 
   function closeSupplyRequestModal() {
+    globalThis.FLLayout?.work?.saved(document.getElementById('supply-request-modal-overlay'));
     document.getElementById('supply-request-modal-overlay').classList.add('hidden');
     if (state.supplies.lastFocusedElement?.focus) state.supplies.lastFocusedElement.focus();
   }
@@ -6650,6 +6702,16 @@
   }
 
   function initSupplies() {
+    if (globalThis.FLLayout) {
+      const low = document.createElement('button');
+      low.type = 'button';
+      low.className = 'supplies-subtab';
+      low.dataset.supplyTab = 'low';
+      low.setAttribute('role', 'tab');
+      low.setAttribute('aria-selected', 'false');
+      low.textContent = FLLayout.t('Low stock', 'Inventario bajo');
+      document.querySelector('.supplies-subtabs').append(low);
+    }
     document.querySelectorAll('.supplies-subtab').forEach(button => {
       button.addEventListener('click', () => {
         state.supplies.inventoryTab = button.dataset.supplyTab;
@@ -6953,8 +7015,8 @@
     lowStock() {
       activateTab('supplies');
       document.getElementById('supplies-search').value = '';
-      const allTab = document.querySelector('.supplies-subtab[data-supply-tab="all"]');
-      if (allTab) allTab.click();
+      const tab = globalThis.FLLayout ? 'low' : 'all';
+      document.querySelector('.supplies-subtab[data-supply-tab="' + tab + '"]')?.click();
       return 'section-supplies-inventory';
     },
     supplyRequests() {
@@ -7106,12 +7168,18 @@
       try { openSearchRecord(JSON.parse(params.get('searchRecord')), BACKGROUND_READ); } catch (_) { /* Ignore invalid incoming selections. */ }
     }
 
-    // Shareable day scope: inputs remain literal calendar dates.
-    if (/^\d{4}-\d{2}-\d{2}$/.test(params.get('day') || '')) {
-      document.getElementById('daily-entries-date').value=params.get('day');
-      document.getElementById('daily-entries-mode').value=params.get('mode')==='entered'?'entered':'event';
-      refreshDailyEntries(BACKGROUND_READ);
-    }
+    if (setDailyEntriesScope(params)) refreshDailyEntries(BACKGROUND_READ);
+    if (globalThis.FLLayout) FLLayout.showDay = target => {
+      const mode = setDailyEntriesScope(target);
+      if (!mode) return;
+      const route = new URL(location.href);
+      route.searchParams.set('day', target.get('day'));
+      route.searchParams.set('mode', mode.value);
+      history.replaceState({}, '', route);
+      document.querySelector('[data-panel="daily-entries-list"]:not(.expanded)')?.click();
+      // The same change event updates the visible mode buttons and reloads the list.
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    };
     initNoteReference();
     initSupplierFilter();
 

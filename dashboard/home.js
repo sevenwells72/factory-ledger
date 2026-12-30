@@ -43,7 +43,7 @@
   const {t,locale}=layout;
   const $=s=>document.querySelector(s);
   const spanish={erOverdue:'Entregas atrasadas',ordersOverdue:'Pedidos atrasados',dispatchBlocked:'Pedidos por revisar antes del envío',
-    supplyRequests:'Solicitudes de suministros',todosDue:'Tareas pendientes',refreshFailures:'Errores de actualización'};
+    lowStock:'Inventario bajo',supplyRequests:'Solicitudes de suministros',todosDue:'Tareas pendientes',refreshFailures:'Errores de actualización'};
   const date=(iso,long=false)=>new Date(iso+'T12:00:00Z').toLocaleDateString(locale(),{timeZone:'UTC',weekday:long?'long':'short',month:'short',day:'numeric'});
   function init(){
     $('#attention-strip-title').textContent=t('Needs attention','Requiere atención');
@@ -67,7 +67,6 @@
     if(!clear)return;
     let total=0;
     for(const {key,refresh,compute} of metrics){
-      if(key==='lowStock')continue;
       const chip=strip.querySelector('[data-attention="'+key+'"]');
       const value=compute(), status=checkState(value,state.failures.has(refresh),state.stale.has(refresh));
       const label=chip.querySelector('.att-label');
