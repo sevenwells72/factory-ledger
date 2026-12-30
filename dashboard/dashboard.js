@@ -617,6 +617,7 @@
     'supplies-inventory-error',
     'supply-requests-error',
     'today-tile',
+    'stock-overview',
     'dispatchAttention',
   ]);
 
@@ -920,6 +921,7 @@
       const m = String(d.getMonth() + 1).padStart(2, '0');
       return `month=${y}-${m}`;
     }
+    if (window.FLLayout) return 'days=31';
     const days = 5;
     const offset = state.calendarOffset * days;
     if (offset === 0) return `days=${days}`;
@@ -968,6 +970,22 @@
       const params = getCalendarParams();
       const data = await fetchAPI('/production?' + params, { headers });
       if (!latest()) return;
+      // Page back by production days, not calendar days. The API caps rolling
+      // reads at 31 days. Fetch whole earlier months only when needed.
+      if (window.FLLayout && state.calendarMode === 'rolling') {
+        const today = plantToday();
+        let cursor = new Date(Date.parse(today) - 30 * 86400000);
+        const dates = new Map(data.days.map(d => [d.date, d]));
+        while (window.FLLayout.home.recentDays([...dates.values()], today, state.calendarOffset).length < 3
+               && cursor.getUTCFullYear() >= 2026) {
+          const month = cursor.toISOString().slice(0, 7);
+          const page = await fetchAPI('/production?month=' + month, { headers });
+          if (!latest()) return;
+          page.days.forEach(d => dates.set(d.date, d));
+          cursor = new Date(Date.parse(month + '-01') - 86400000);
+        }
+        data.days = [...dates.values()];
+      }
       renderProductionCalendar(data, container);
       markRefreshed('production-error');
     } catch (e) {
@@ -979,6 +997,7 @@
 
   function renderProductionCalendar(data, container) {
     const days = data.days || [];
+    if (window.FLLayout) return window.FLLayout.home.production(days, plantToday(), state, container, productionTraceRow, updateProductionDaySelection);
     if (state.calendarMode === 'month') {
       container.classList.add('month-view');
     } else {
@@ -1077,6 +1096,7 @@
   }
 
   function productionDetailDate(day) {
+    if(window.FLLayout)return window.FLLayout.home.date(day.date,true);
     const parsed = new Date(`${day.date}T12:00:00`);
     if (Number.isNaN(parsed.getTime())) return day.date;
     return parsed.toLocaleDateString('en-US', {
@@ -1374,7 +1394,8 @@
     html += '</div>';
 
     html += '<div class="production-detail-grid">';
-    for (const family of model.summary.families) html += renderProductionDetailFamily(family);
+    if(model.trace) html+=model.trace();
+    else for (const family of model.summary.families) html += renderProductionDetailFamily(family);
     html += '</div>';
 
     detail.innerHTML = html;
@@ -2523,7 +2544,7 @@
 
   function getFilteredOrders() {
     return state.ordersData.filter(order => {
-      // The server already picked exactly the orders behind the Dispatch review count.
+      // The server already picked exactly the orders behind the orders to check before shipping count.
       if (['all', 'dispatch_review'].includes(state.ordersTab)) return true;
       if (order.state !== (['closed', 'cancelled'].includes(state.ordersTab) ? state.ordersTab : 'open')) return false;
       // Card B27: a fully shipped order stays state 'open' until someone closes it, but its one status
@@ -2708,7 +2729,7 @@
       // A reload nobody asked for is dropped when the list came into use, or a tick was saved, while it loaded.
       if (quiet && (ordersListInUse() || writes !== (state.orderReadyWriteCount || 0))) { finishLoad('orders-error'); return; }
       // A server that does not know this filter would answer with its ordinary list.
-      if (dispatchReview && data.dispatch_review !== true) throw new Error('Dispatch review list unavailable');
+      if (dispatchReview && data.dispatch_review !== true) throw new Error('Orders to check before shipping unavailable');
       // Card B11: FL says whether Ready comes from the pallets (migration 130); each row draws from it.
       state.readyFromPallets = Boolean(data.ready_from_pallets);
       state.ordersData = (data.orders || []).map(order => ({ ...order, ready_from_pallets: state.readyFromPallets, readyInFlight: state.orderReadyWrites.has(String(order.order_id)) }));
@@ -6801,7 +6822,7 @@
   const ATTENTION_METRICS = [
     { key: 'erOverdue',       refresh: 'er-error',                 compute: attnOverdueReceipts, noun: 'overdue purchase order' },
     { key: 'ordersOverdue',   refresh: 'orders-error',             compute: attnOverdueOrders,   noun: 'overdue sales order' },
-    { key: 'dispatchBlocked', refresh: 'dispatchAttention',        compute: attnDispatchBlocked, noun: 'order needing dispatch review' },
+    { key: 'dispatchBlocked', refresh: 'dispatchAttention',        compute: attnDispatchBlocked, noun: 'order to check before shipping' },
     { key: 'lowStock',        refresh: 'supplies-inventory-error', compute: attnLowStock,        noun: 'low-stock ingredient or supply item' },
     { key: 'supplyRequests',  refresh: 'supply-requests-error',    compute: attnSupplyRequests,  noun: 'open supply request' },
     { key: 'todosDue',        refresh: 'notes-error',              compute: attnTodosDue,        noun: 'to-do due today or overdue' },
@@ -6883,6 +6904,7 @@
       chip.setAttribute('aria-label', `${phrase}${suffix}. Open the view.`);
       chip.title = `${phrase}${suffix}`;
     }
+    window.FLLayout?.home.attention(ATTENTION_METRICS,state.attention);
   }
 
   // Each chip resolves to the view — and the filter state — in which the item
@@ -6965,9 +6987,9 @@
     const run = state.refreshRun = (state.refreshRun || 0) + 1;
     const btn = document.getElementById('refresh-btn');
     btn.classList.add('loading');
-    btn.textContent = 'Refreshing...';
+    btn.textContent = window.FLLayout?.t('Refreshing…','Actualizando…')||'Refreshing...';
 
-    const ops = [
+    const ops = window.FLLayout ? [refreshProductionCalendar(options), window.FLLayout.stock?.load()] : [
       refreshTodayTile(options),
       refreshProductionCalendar(options),
       refreshFinishedGoods(options),
@@ -7002,10 +7024,10 @@
         hour: 'numeric', minute: '2-digit', second: '2-digit',
         hour12: true
       }) + ' ET';
-      document.getElementById('last-refreshed').textContent = 'Updated: ' + ts;
+      document.getElementById('last-refreshed').textContent = (window.FLLayout?.t('Updated: ','Actualizado: ')||'Updated: ') + ts;
     }
     btn.classList.remove('loading');
-    btn.textContent = 'Refresh';
+    btn.textContent = window.FLLayout?.t('Refresh','Actualizar')||'Refresh';
   }
 
   // ── Init ──
@@ -7018,6 +7040,7 @@
     initExpectedReceipts();
     initSalesOrderIntake();
     initSupplies();
+    window.FLLayout?.home.init();
     initAttentionStrip();
     initHealthDetails();
 

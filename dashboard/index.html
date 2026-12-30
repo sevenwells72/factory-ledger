@@ -231,8 +231,7 @@
 
          LAYOUT-020: all seven chips are in the static markup with an em-dash
          placeholder, so the strip occupies its final height on first paint and
-         a refresh only rewrites text inside a fixed grid cell. Chips are never
-         added, removed, hidden, or reordered.
+         a refresh only rewrites text inside a fixed grid cell. Classic keeps all chips visible. In the new layout, current zeros fold into one line.
 
          FEEDBACK-011: state is carried by the numeral, the left-edge bar
          weight, the count's font weight, and the triangular flag glyph — the
@@ -849,7 +848,8 @@
   <script src="so-list-actions.js?v=8"></script>
   <script src="archive.js?v=1"></script>
   <script src="pick-sheet.js?v=6"></script>
-  <script src="dashboard.js?v=128"></script>
+  <script src="home.js?v=1"></script>
+  <script src="dashboard.js?v=129"></script>
   <!-- Phone tab bar (<600px only). Short two-line bilingual labels; More
        opens the sidebar drawer. The Exceptions badge stays hidden until a
        page dispatches an `fl-exceptions-count` event with a known count. -->
