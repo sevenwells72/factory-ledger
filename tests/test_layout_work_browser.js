@@ -16,7 +16,7 @@ before(async()=>{
 after(async()=>{await browser?.close();await server?.close();});
 
 const warning={en:'You have unsaved changes. Leave without saving?',es:'Tienes cambios sin guardar. ¿Salir sin guardar?'};
-async function visit(t,url,{person='Michael',lang='en',phone=false,tablet=false,switchOff=false}={}){
+async function visit(t,url,{person='Michael',lang='en',phone=false,tablet=false,switchOff=false,shellReady=null}={}){
   const viewport=phone?{width:390,height:844}:tablet?{width:820,height:1180}:{width:1440,height:940};
   const context=await browser.newContext({viewport,hasTouch:phone||tablet});
   const errors=[],dialogs=[],state={low:true,fail:false,accept:false};
@@ -59,6 +59,7 @@ async function visit(t,url,{person='Michael',lang='en',phone=false,tablet=false,
     if(key==='/dashboard/api/notes'&&req.method()==='POST'&&state.fail)return reply({},503);
     return route.fallback();
   });
+  if(shellReady)await page.route('**/shell.js*',async route=>{await shellReady;await route.continue();});
   await page.goto(server.origin+url);
   await page.waitForSelector('#fl-topbar');
   const warned=()=>assert.deepEqual(dialogs.splice(0),[['confirm',warning[lang]]]);
@@ -274,6 +275,21 @@ test('Ordinary addresses follow the shared layout setting on desktop, tablet and
     await page.goto(server.origin+'/?layout=classic');
     assert.equal(await page.locator('html').getAttribute('data-layout'),null);
   }
+});
+
+test('The calendar stays inside its menu while the phone toolbar loads',async t=>{
+  let finish;
+  const shellReady=new Promise(resolve=>{finish=resolve;});
+  try{
+    const {page}=await visit(t,'/order-confirmation.html?layout=new',{phone:true,shellReady});
+    await page.locator('.fl-topbar-tools > [data-mini-calendar] .mini-calendar-month').first().waitFor({state:'attached'});
+    await page.click('#language');
+    assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));
+    finish();
+    await page.locator('.fl-topbar .reference-calendar summary').click();
+    await page.locator('.reference-calendar-panel .mini-calendar-month').first().waitFor();
+    assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));
+  }finally{finish();}
 });
 
 test('The phone toolbar fits wider system fonts in both languages',async t=>{

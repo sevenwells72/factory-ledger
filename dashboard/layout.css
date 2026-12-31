@@ -46,6 +46,8 @@ html[data-layout=new] {
   & .fl-topbar .fl-record-btn {color:#19372b}
   & .fl-topbar .fl-record-short {font-size:14px}
   & .fl-topbar .fl-topbar-tools {display:flex}
+  /* The calendar can render before shell.js moves it into its disclosure. */
+  & .fl-topbar-tools > [data-mini-calendar] {display:none}
   @media (min-width:1025px) {
     &[data-fl-sidebar=collapsed] .layout-list, &[data-fl-sidebar=collapsed] .fl-nav-link .fl-svg:last-child {display:none}
     &[data-fl-sidebar=collapsed] .fl-nav-badge {position:absolute;right:0;top:0;font-size:11px}

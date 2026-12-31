@@ -1,8 +1,8 @@
 # Change Log
 
-## 2026-12-30 22:12 — Enable the new dashboard layout for everyone (#517)
+## 2026-12-30 22:13 — Enable the new dashboard layout for everyone (#517)
 - **File(s) changed:** `dashboard/layout-default.js`, `dashboard/layout.js`, `dashboard/layout.css`, `dashboard/*.html`, `tests/test_layout_work_browser.js`, `tests/test_update_notice.js`, `tests/layout-cases/`, `tests/visual/`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`
-- **What changed:** Made the shared menu the default on ordinary addresses. Respected language choices when a device cannot save them. Kept the phone toolbar inside the screen with wide fonts. Updated script and stylesheet versions and tested normal addresses, rollback, phone widths and classic views.
+- **What changed:** Made the shared menu the default on ordinary addresses. Respected language choices when a device cannot save them. Kept the phone toolbar inside the screen with wide fonts and while the calendar loads. Updated script and stylesheet versions and tested normal addresses, rollback, phone widths and classic views.
 - **Why:** Michael requested the new layout and all its published updates for everyone.
 
 ---
