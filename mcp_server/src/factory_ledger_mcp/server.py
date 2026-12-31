@@ -1,6 +1,7 @@
 """Authenticated lookups, plus optional office order drafts, over the real FL API."""
 
 import json
+import logging
 import os
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -228,6 +229,12 @@ def create_app(
 
 def main():
     settings = Settings.from_env()
+    # Sign-in outcomes only: no codes, tokens, keys, emails or addresses with their queries.
+    # httpx and the MCP library stay at their quiet defaults because they log full URLs.
+    log = logging.getLogger("factory_ledger_mcp")
+    log.setLevel(logging.INFO)
+    log.addHandler(logging.StreamHandler())
+    log.propagate = False
     # A Railway container may boot in locked mode for health checks; stub access stays loopback.
     host = "127.0.0.1" if settings.auth_mode == "local_stub" else "0.0.0.0"
     # OAuth codes arrive in query strings; never put them in access logs.

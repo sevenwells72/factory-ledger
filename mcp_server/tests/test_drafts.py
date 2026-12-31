@@ -2,12 +2,13 @@
 
 import copy
 from contextlib import asynccontextmanager
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
 
 from factory_ledger_mcp import drafts
-from factory_ledger_mcp.auth import CLAUDE_CALLBACK
+from factory_ledger_mcp.auth import CLAUDE_CALLBACK, GOOGLE_AUTH_URL
 from factory_ledger_mcp.config import Settings
 from factory_ledger_mcp.identity import AllowedUser
 from factory_ledger_mcp.server import create_app, instructions
@@ -23,6 +24,7 @@ from .test_auth import (
     FakeGoogle,
     bearer,
     google_settings,
+    pkce,
     register,
     sign_in,
     start_sign_in,
@@ -306,6 +308,60 @@ async def test_sign_in_service_gives_one_identical_address_everywhere():
         for email in (ADMIN, OUTSIDER):  # accepted and refused answers both carry it
             answer, _ = await start_sign_in(client, client_id, email, redirect_uri=CLAUDE_CALLBACK)
             assert answer["iss"] == [PUBLIC_URL]
+
+
+async def authorize(client, **extra):
+    client_id = (await register(client, redirect_uri=CLAUDE_CALLBACK))["client_id"]
+    params = {
+        "client_id": client_id,
+        "redirect_uri": CLAUDE_CALLBACK,
+        "response_type": "code",
+        "code_challenge": pkce()[1],
+        "code_challenge_method": "S256",
+        "state": "s1",
+    }
+    return await client.get("/authorize", params=params | extra)
+
+
+@pytest.mark.parametrize(
+    "extra,error",
+    [
+        ({"resource": "https://other.example/mcp"}, "invalid_request"),
+        ({"scope": "office.write"}, "invalid_scope"),
+        ({"response_type": "token"}, "unsupported_response_type"),
+        ({"code_challenge_method": "plain"}, "invalid_request"),
+    ],
+)
+async def test_refusals_also_name_the_sign_in_service(extra, error, caplog):
+    async with google_app([]) as (client, _):
+        response = await authorize(client, **extra)
+        location = response.headers["location"]
+        assert location.startswith(CLAUDE_CALLBACK + "?")
+        answer = parse_qs(urlsplit(location).query)
+        assert answer["iss"] == [PUBLIC_URL]
+        assert answer["error"] == [error] and answer["state"] == ["s1"]
+        assert "sign-in refused before Google" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "scope", ["all.read drafts.save offline_access", "openid all.read", "all.read"]
+)
+async def test_unfamiliar_scopes_do_not_end_the_sign_in(scope):
+    async with google_app([]) as (client, _):
+        location = (await authorize(client, scope=scope)).headers["location"]
+        assert location.startswith(GOOGLE_AUTH_URL + "?")
+        assert "iss" not in parse_qs(urlsplit(location).query)
+
+
+async def test_sign_in_log_holds_no_email_code_or_token(caplog):
+    caplog.set_level("INFO", logger="factory_ledger_mcp")
+    async with google_app([]) as (client, _):
+        tokens = await signed_in(client, ADMIN)
+        assert "sign-in accepted" in caplog.text and "claude.ai" in caplog.text
+        for secret in (ADMIN, tokens["access_token"], tokens["refresh_token"], "code="):
+            assert secret not in "\n".join(
+                r.getMessage() for r in caplog.records if r.name.startswith("factory_ledger_mcp")
+            )
 
 
 async def test_refreshed_sign_in_keeps_the_draft_permission():

@@ -35,7 +35,7 @@ import secrets
 import time
 from dataclasses import dataclass, replace
 from typing import Any, Literal
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 import jwt
@@ -235,10 +235,11 @@ class GoogleOAuthProvider:
             if body is None:
                 return None
             try:
-                client = OAuthClientInformationFull.model_validate(body["c"])
+                client = RegisteredClient.model_validate(body["c"])
             except (KeyError, ValidationError):
                 return None
             client.client_id = client_id
+            client.scope = " ".join(all_scopes(self.settings.drafts_enabled))
             if client.token_endpoint_auth_method != "none":
                 client.client_secret = self._client_secret_for(client_id)
             return client
@@ -339,7 +340,7 @@ class GoogleOAuthProvider:
             )
 
         def back_to_client(error: str, description: str) -> Response:
-            logger.info("google sign-in %s", error)
+            logger.warning("sign-in refused after Google: %s", description)
             return RedirectResponse(
                 construct_redirect_uri(
                     str(pending.params.redirect_uri),
@@ -359,9 +360,6 @@ class GoogleOAuthProvider:
             return back_to_client("access_denied", "Google identity could not be verified")
         user = resolve_allowed_user(self.settings.allowed_users, claims.get("email"))
         if user is None:
-            logger.warning(
-                "sign-in denied: %s is not an allowed Factory Ledger user", claims.get("email")
-            )
             return back_to_client(
                 "access_denied", "This Google account is not allowed to use Factory Ledger"
             )
@@ -380,7 +378,7 @@ class GoogleOAuthProvider:
             },
             ttl=AUTH_CODE_TTL,
         )
-        logger.info("sign-in accepted for %s (%s)", user.email, user.role)
+        logger.info("sign-in accepted (%s); returning to %s", user.role, pending_host(pending))
         return RedirectResponse(
             construct_redirect_uri(
                 str(pending.params.redirect_uri),
@@ -616,6 +614,24 @@ class GoogleOAuthProvider:
         )
 
 
+def pending_host(pending: PendingLogin) -> str:
+    return urlsplit(str(pending.params.redirect_uri)).netloc
+
+
+class RegisteredClient(OAuthClientInformationFull):
+    """Ignore EXTRA scopes this service does not have, not the whole sign-in (RFC 6749 3.3).
+
+    What a person may do never comes from the request alone: `scopes_for` intersects it with
+    the person's role on every call.
+    """
+
+    def validate_scope(self, requested_scope: str | None) -> list[str] | None:
+        offered = (self.scope or "").split()
+        known = [s for s in (requested_scope or "").split() if s in offered]
+        # Nothing recognised at all is still refused, exactly as before.
+        return known or super().validate_scope(requested_scope)
+
+
 # ----- request gate -----
 
 
@@ -791,6 +807,27 @@ class IssuerMetadata(OAuthMetadata):
         return str(value).rstrip("/")
 
 
+def authorize_endpoint(provider: GoogleOAuthProvider, issuer: str):
+    """Name this service in refusals too. The SDK leaves `iss` out of them, and a client that was
+    promised it (RFC 9207) then reports an identity problem instead of the real reason."""
+    handle = AuthorizationHandler(provider).handle
+
+    async def endpoint(request: Request) -> Response:
+        response = await handle(request)
+        location = response.headers.get("location", "")
+        if not location:
+            logger.warning("sign-in refused before Google: unknown client or return address")
+        elif not location.startswith(GOOGLE_AUTH_URL + "?"):
+            error = parse_qs(urlsplit(location).query).get("error", ["unknown"])[0]
+            logger.warning("sign-in refused before Google: %s", error)
+            response.headers["location"] = construct_redirect_uri(location, iss=issuer)
+        else:
+            logger.info("sign-in sent to Google")
+        return response
+
+    return endpoint
+
+
 class ResourceMetadata(ProtectedResourceMetadata):
     """RFC 9728, naming the authorization server exactly as its own metadata does."""
 
@@ -876,7 +913,7 @@ class Authenticator:
             ),
             Route(
                 AUTHORIZATION_PATH,
-                _limited(AuthorizationHandler(provider).handle),
+                _limited(authorize_endpoint(provider, settings.public_url)),
                 methods=["GET", "POST"],
             ),
             Route(
