@@ -89,9 +89,11 @@ def _stock(cur, products, lots=None):
     return usable, held
 
 
-def _deliveries(cur, product_ids):
+def _deliveries(cur, product_ids, *, catalog=None):
     """{product_id: [expected deliveries]}: the open orders that still expect something, the
-    earliest date first, those without a date last."""
+    earliest date first, those without a date last. The optional Stock catalog keeps
+    the unrounded outstanding weight from this same read. To make and reminders
+    retain their existing next-delivery fields and precision."""
     if not product_ids:
         return {}
     delivered = receive_matching.received_filter(cur)
@@ -106,10 +108,13 @@ def _deliveries(cur, product_ids):
                     WHERE expected_lb > %s ORDER BY expected_date NULLS LAST, id''', (sorted(product_ids), EPSILON))
     found = {}
     for row in cur.fetchall():
-        found.setdefault(row['product_id'], []).append({
+        delivery = {
             'expected_date': row['expected_date'].isoformat() if row['expected_date'] else None,
             'expected_lb': round(float(row['expected_lb']), 2), 'supplier': row['supplier'],
-            'reference_number': row['reference_number'], 'oats_kind': row.get('oats_kind')})
+            'reference_number': row['reference_number'], 'oats_kind': row.get('oats_kind')}
+        found.setdefault(row['product_id'], []).append(delivery)
+        if catalog is not None:
+            catalog.setdefault(row['product_id'], []).append(dict(delivery, outstanding_lb=float(row['expected_lb'])))
     return found
 
 
@@ -285,7 +290,7 @@ def _open_orders(api, cur):
     return orders, by_order, lines, product_of
 
 
-def _overview(api, cur, products, formulas, needs, owed, usable, held, lots, orders, by_order, packable):
+def _overview(api, cur, products, formulas, needs, owed, usable, held, lots, orders, by_order, packable, deliveries):
     """Additional read model for Stock. Keep To make's demand and lot decisions intact."""
     today = api._factory_today()
     cur.execute('''SELECT tl.product_id, -SUM(tl.quantity_lb) AS used_lb
@@ -297,7 +302,6 @@ def _overview(api, cur, products, formulas, needs, owed, usable, held, lots, ord
     used = {r['product_id']: float(r['used_lb']) for r in cur.fetchall()}
     ids = {pid for pid, p in products.items() if p['type'] in ('ingredient', 'finished', 'batch')
            and not p.get('is_service')}
-    deliveries = _deliveries(cur, {pid for pid in ids if products[pid]['type'] == 'ingredient'})
     # Configuration is only a hint for exceptional pallet sizes. It never selects the rows.
     panels = {name: panel.get('id') for panel in (api._load_dashboard_config() or {}).get('finished_goods_panels', [])
               for name in panel.get('skus', [])}
@@ -413,7 +417,12 @@ def to_make(api, cur, *, stock=False):
             'missing': [{'product_id': i, 'product': products[i]['name'], 'needed_lb': round(n['needed'], 2),
                          'short_lb': round(n['short'], 2), 'kind': n['kind']}
                         for (i, _), n in sorted(lacking.items(), key=lambda kv: -kv[1]['short'])]})
-    deliveries = _deliveries(cur, buy)
+    # Stock also shows every open delivery for ingredients, even when no order is
+    # blocked. Include purchased shortages and repack sources already in buy.
+    catalog_deliveries = {} if stock else None
+    if stock:
+        buy.update(pid for pid, p in products.items() if p['type'] == 'ingredient' and not p.get('is_service'))
+    deliveries = _deliveries(cur, buy, catalog=catalog_deliveries)
     for item in items:
         item['next_delivery'] = _next(deliveries, item['product_id']) if item['how'] == 'buy' else None
         for row in item['missing']:
@@ -421,7 +430,16 @@ def to_make(api, cur, *, stock=False):
             row['yoshon_only'] = row.pop('kind') == a12.EXTRA
     result = {'items': items, 'orders_checked': len(orders), 'as_of': api.get_plant_now().isoformat()}
     if stock:
-        result.update(_overview(api, cur, products, formulas, needs, owed, usable, held, lots, orders, by_order, packable))
+        result.update(_overview(api, cur, products, formulas, needs, owed, usable, held, lots, orders,
+                                by_order, packable, catalog_deliveries))
+        # Packaging and other noncatalog needs have no catalog row on which to
+        # expose this list. Keep the ordinary next_delivery response intact.
+        catalog_ids = {p['product_id'] for p in result['catalog']}
+        for item in items:
+            for need in [item, *item['missing']]:
+                pid = need['product_id']
+                if pid not in catalog_ids and pid in buy:
+                    need['deliveries'] = catalog_deliveries.get(pid, [])
     return result
 
 
