@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-31 00:38 — Turn the new dashboard layout switch on (work in progress, not released)
+- **File(s) changed:** `dashboard/layout-default.js`, `tests/test_layout_work_browser.js`
+- **What changed:** Set window.FL_NEW_LAYOUT to true. Pinned the preview and rollback browser tests to the switch-off setting and added a test for the published switch-on setting. Not finished: with the switch on, tests in test_language_device_ui.js, test_update_notice.js and test_attention_counts_browser.js still fail.
+- **Why:** Michael asked to launch the new layout on 2026-12-30. Branch only; release still needs his backup and his yes.
+
+---
+
 ## 2026-12-30 15:13 — Restore Low stock and protect unsaved work in the dashboard preview (#514)
 - **File(s) changed:** `dashboard/`, `tests/`, `docs/ARCHITECTURE-MAP.md`, `docs/design/FL-Design-Standards-MASTER.md`, `docs/process/WORK-QUEUE.md`
 - **What changed:** Home opens the low supplies behind its count. Recorded today opens the linked date by entry time. Dashboard sections retain edits. The preview guards unsaved orders, notes, entries and pallets in English and Spanish. It keeps reviewed PO corrections and purchase order drafts, and clears Office warnings on confirmed saves. Added 25 browser tests with synthetic data. FL_NEW_LAYOUT stays false.
