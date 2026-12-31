@@ -68,7 +68,8 @@ async function open(width) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(server.origin + '/index.html');
+  // These assertions cover the classic bilingual attention chips.
+  await page.goto(server.origin + '/index.html?layout=classic');
   await settled(page);
   return { page, down, old, half, hold, errors, close: () => context.close() };
 }

@@ -79,7 +79,8 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
   const requests = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x'); requests.push({ path: url.pathname, cache: req.headers['cache-control'] || '' });
-    const file = path.join(site, decodeURIComponent(url.pathname));
+    // As on the live site, the new To make link lands on the dashboard root.
+    const file = path.join(site, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
     if (!file.startsWith(site) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end('not found'); return; }
     const type = file.endsWith('.html') ? 'text/html' : file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'application/octet-stream';
     res.writeHead(200, { 'Content-Type': type }); res.end(fs.readFileSync(file));
@@ -109,8 +110,11 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
     const shown = page.locator('[data-update-notice]');
     await shown.waitFor();
     assert.equal(await shown.getAttribute('role'), 'status');
-    assert.equal(await shown.locator('[data-update-message]').textContent(), notice.TEXT.ready.join(' / '));
-    assert.equal(await shown.locator('[data-update-reload]').textContent(), 'Reload / Recargar');
+    // The new menu shows the device language. Classic shows both languages.
+    const enabled = fs.readFileSync(path.join(site, 'layout-default.js'), 'utf8').includes('window.FL_NEW_LAYOUT = true;');
+    const expectedText = pair => enabled ? pair[0] : pair.join(' / ');
+    assert.equal(await shown.locator('[data-update-message]').textContent(), expectedText(notice.TEXT.ready));
+    assert.equal(await shown.locator('[data-update-reload]').textContent(), expectedText(notice.TEXT.reload));
     await page.screenshot({ path: path.join(site, 'notice.png') });
 
     // It never reloads by itself.
@@ -118,7 +122,7 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
     // Reload refuses once anything was entered, even after the field is emptied again, keeps the
     // tab as it is and offers the new version in a new tab.
     await shown.locator('[data-update-reload]').click();
-    assert.equal(await shown.locator('[data-update-message]').textContent(), notice.TEXT.kept.join(' / '));
+    assert.equal(await shown.locator('[data-update-message]').textContent(), expectedText(notice.TEXT.kept));
     await page.waitForTimeout(800); assert.equal(loads, 1);
     assert.equal(await page.locator('#typing-test').inputValue(), '120 lb of oats, lot 26-12-10');
     await page.locator('#typing-test').fill('');
@@ -142,8 +146,8 @@ test('real browser: notice after a publish; Reload refuses once anything was ent
       'a field that a re-render later replaces': async () => { await add('<div id="r"><input id="x"></div>'); await page.locator('#x').fill('7'); await page.evaluate(() => { document.getElementById('r').innerHTML = '<input id="x" value="7">'; }); },
       'a click-only pick from a list (Entry product, Assistant choice)': async () => { await add('<ul><li><button id="pick" type="button">Granola Classic</button></li></ul>'); await page.locator('#pick').click(); },
       'a recording started with Space': async () => { await add('<button id="mic" type="button">Dictate</button>'); await page.locator('#mic').focus(); await page.keyboard.down(' '); assert.equal(await pending(), true); await page.keyboard.up(' '); },
-      'typing in the site search bar, then pasting a picture there': async () => { await add('<input id="global-search">'); await page.locator('#global-search').focus(); await page.keyboard.type('o'); },
-      'a paste anywhere': async () => { await add('<input id="global-search">'); await page.evaluate(() => document.getElementById('global-search').dispatchEvent(new Event('paste', { bubbles: true }))); }
+      'typing in the site search bar, then pasting a picture there': async () => { await add('<input id="global-search">'); await page.locator('.case #global-search').focus(); await page.keyboard.type('o'); },
+      'a paste anywhere': async () => { await add('<input id="global-search">'); await page.evaluate(() => document.querySelector('.case #global-search').dispatchEvent(new Event('paste', { bubbles: true }))); }
     };
     for (const [name, act] of Object.entries(kinds)) { await fresh(); assert.equal(await pending(), false, 'fresh: ' + name); await act(); assert.equal(await pending(), true, name); }
     // A ready-to-ship note handed from the dashboard to Office is unsaved work from the start.

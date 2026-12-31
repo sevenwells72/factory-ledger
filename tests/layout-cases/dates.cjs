@@ -18,7 +18,7 @@ module.exports=({test,assert,visit})=>{
     const links=page.locator('#floor-today a');
     for(const [index,link] of [links.first(),links.filter({hasText:'View all entries'})].entries()){
       await page.locator('#fl-tabbar a').first().click();
-      const day=new URL(await link.getAttribute('href')).searchParams.get('day');
+      const day=new URL(await link.getAttribute('href'),page.url()).searchParams.get('day');
       assert.match(day,/^\d{4}-\d{2}-\d{2}$/);
       await link.click();
       await page.waitForSelector('#tab-activity.active');

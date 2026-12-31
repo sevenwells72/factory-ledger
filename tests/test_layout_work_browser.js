@@ -16,13 +16,17 @@ before(async()=>{
 after(async()=>{await browser?.close();await server?.close();});
 
 const warning={en:'You have unsaved changes. Leave without saving?',es:'Tienes cambios sin guardar. ¿Salir sin guardar?'};
-async function visit(t,url,{person='Michael',lang='en',phone=false,tablet=false}={}){
+async function visit(t,url,{person='Michael',lang='en',phone=false,tablet=false,switchOff=false}={}){
   const viewport=phone?{width:390,height:844}:tablet?{width:820,height:1180}:{width:1440,height:940};
   const context=await browser.newContext({viewport,hasTouch:phone||tablet});
   const errors=[],dialogs=[],state={low:true,fail:false,accept:false};
   t.after(async()=>{await context.close();assert.deepEqual(errors,[]);assert.deepEqual(dialogs,[]);});
   await context.route('**/*',route=>route.request().url().startsWith(server.origin+'/')?route.continue():route.abort());
   await api.installApiStub(context,tokens,{});
+  // Exercise rollback and personal previews even when the published default is on.
+  if(switchOff)await context.route('**/layout-default.js*',route=>route.fulfill({
+    contentType:'text/javascript',body:'window.FL_NEW_LAYOUT = false;'
+  }));
   await context.addInitScript(({person,lang})=>{
     localStorage.setItem('fl-person',JSON.stringify({id:person}));
     localStorage.setItem('fl-language',lang);
@@ -256,8 +260,24 @@ for(const name of ['office','purchase','dates','pallets']){
   require('./layout-cases/'+name+'.cjs')({test,assert,visit});
 }
 
+test('Ordinary addresses follow the shared layout setting on desktop, tablet and phone',async t=>{
+  const enabled=require('node:fs').readFileSync('dashboard/layout-default.js','utf8').includes('window.FL_NEW_LAYOUT = true;');
+  for(const device of [{},{person:'Arturo',tablet:true},{person:'Arturo',phone:true,lang:'es'}]){
+    const {page}=await visit(t,'/',device);
+    for(const path of ['/','/office.html','/purchase-orders.html','/pallets.html','/entry.html']){
+      if(path!=='/')await page.goto(server.origin+path);
+      assert.equal(new URL(page.url()).searchParams.has('layout'),false);
+      assert.deepEqual(await page.evaluate(()=>[window.FL_NEW_LAYOUT,!!window.FLLayout,document.documentElement.dataset.layout==='new']),
+        [enabled,enabled,enabled],path);
+      if(enabled&&device.person)await page.locator('#fl-tabbar a').first().waitFor();
+    }
+    await page.goto(server.origin+'/?layout=classic');
+    assert.equal(await page.locator('html').getAttribute('data-layout'),null);
+  }
+});
+
 test('With the switch off, ordinary addresses keep classic navigation and leave the preview warnings inactive',async t=>{
-  const {page}=await visit(t,'/');
+  const {page}=await visit(t,'/',{switchOff:true});
   for(const path of ['/','/office.html','/purchase-orders.html','/pallets.html','/entry.html']){
     await page.evaluate(()=>localStorage.setItem('fl-layout','new'));
     await page.goto(server.origin+path);
