@@ -44,9 +44,12 @@ def nothing_real(monkeypatch):
 def live(monkeypatch, tmp_path):
     class Live:
         calls = []
-        who, project = MICHAEL, setup_live.PROJECT
+        who, project, made = MICHAEL, setup_live.PROJECT, MINE
         listed = {APP: "FastAPI", MINE: "factory-ledger-mcp"}
         hosts = [HOST]
+        version, environment = "railway 5.91.2", setup_live.ENVIRONMENT
+        add_answer = {"id": MINE, "name": "factory-ledger-mcp"}
+        deployments = []  # one list of states per look; the last one repeats
         key_file, note, google = tmp_path / "owner", tmp_path / "note", tmp_path / "client.json"
 
         def write_google(self, uris):
@@ -72,7 +75,7 @@ def live(monkeypatch, tmp_path):
             ]  # fmt: skip
 
     state = Live()
-    state.calls, state.listed = [], dict(Live.listed)
+    state.calls, state.listed, state.deployments = [], dict(Live.listed), [["REMOVED"]]
     state.key_file.write_text(LIVE + "\n")
     state.key_file.chmod(0o600)
     state.write_google([URL + "/oauth/google/callback"])
@@ -80,13 +83,26 @@ def live(monkeypatch, tmp_path):
 
     def railway(*args, value=None):
         state.calls.append((args, value))
+        if args[0] == "--version":
+            return state.version
+        if args[0] == "environment":
+            other = {"id": OTHER, "isLinked": state.environment != setup_live.ENVIRONMENT}
+            mine = {"id": setup_live.ENVIRONMENT, "isLinked": not other["isLinked"]}
+            return json.dumps({"environments": [mine, other]})
+        if args[:2] == ("deployment", "list"):
+            look = state.deployments
+            now = look.pop(0) if len(look) > 1 else look[0]
+            return now if isinstance(now, str) else json.dumps([{"status": s} for s in now])
         if args[0] == "status":
             return json.dumps({"id": state.project})
         if args[:2] == ("service", "list"):
             return json.dumps([{"id": k, "name": v} for k, v in state.listed.items()])
         if args[0] == "add":
-            state.listed[MINE] = "factory-ledger-mcp"
-        return json.dumps({"domains": state.hosts}) if args[0] == "domain" else ""
+            state.listed[state.made] = "factory-ledger-mcp"
+            return json.dumps(state.add_answer)
+        if args[:2] == ("domain", "list"):  # as Railway 5.91 answers
+            return json.dumps({"domains": [{"domain": h, "type": "service"} for h in state.hosts]})
+        return json.dumps({"domain": "https://" + state.hosts[0]}) if args[0] == "domain" else ""
 
     monkeypatch.setattr(setup_live, "railway", railway)
     monkeypatch.setattr(setup_live, "whoami", lambda key: state.who if key == LIVE else {})
@@ -120,7 +136,9 @@ def test_create_notes_the_exact_service_it_made(live, capsys):
     assert URL + "/oauth/google/callback" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("problem", ["exists", "noted", "project", "unreadable list"])
+@pytest.mark.parametrize(
+    "problem", ["exists", "noted", "project", "environment", "unreadable list", "old tool"]
+)
 def test_create_stops_on_a_surprise(live, problem):
     if problem != "noted":
         live.note.unlink()
@@ -128,10 +146,64 @@ def test_create_stops_on_a_surprise(live, problem):
         del live.listed[MINE]
     if problem == "project":
         live.project = "another-project"
+    if problem == "environment":
+        live.environment = "another-environment"
+    if problem == "old tool":
+        live.version = "railway 4.30.3"
     if problem == "unreadable list":
         live.listed = {}
     with pytest.raises(SystemExit):
         live.run("create", "--go-live")
+    assert live.changes == []
+
+
+@pytest.mark.parametrize(
+    "problem", ["says A, list shows B", "no ID", "no name", "other name", "an old ID", "a twin"]
+)
+def test_create_trusts_only_the_id_railway_gives_back(live, problem, capsys):
+    """Review 3, finding 2: another service with this name must never be the one noted."""
+    live.note.unlink()
+    del live.listed[MINE]
+    if problem == "says A, list shows B":
+        live.made = OTHER
+    elif problem == "no ID":
+        live.add_answer = {}
+    elif problem == "no name":
+        live.add_answer = {"id": MINE}
+    elif problem == "other name":
+        live.add_answer = {"id": MINE, "name": "FastAPI"}
+    elif problem == "an old ID":
+        live.add_answer = {"id": APP, "name": "factory-ledger-mcp"}
+    else:
+        live.made = OTHER
+        live.listed[MINE] = "not-yet"  # becomes a second service with the same name
+        live.add_answer = {"id": OTHER, "name": "factory-ledger-mcp"}
+        real = setup_live.services
+        looks = []
+
+        def services():
+            looks.append(1)
+            if len(looks) == 2:
+                live.listed[MINE] = "factory-ledger-mcp"
+            return real()
+
+        setup_live.services, restore = services, real
+    try:
+        with pytest.raises(SystemExit):
+            live.run("create", "--go-live")
+    finally:
+        if problem == "a twin":
+            setup_live.services = restore
+    assert [c[0][0] for c in live.changes] == ["add"]  # no address was made for it
+    assert not live.note.exists() and "redirect" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", ["check", "create", "configure", "deploy", "turn-off"])
+def test_an_old_railway_tool_stops_before_the_key_is_read(live, monkeypatch, command):
+    live.version = "railway 4.30.3"
+    monkeypatch.setattr(setup_live, "live_key", lambda: pytest.fail("the key was read"))
+    with pytest.raises(SystemExit):
+        live.configure("--go-live") if command == "configure" else live.run(command, "--go-live")
     assert live.changes == []
 
 
@@ -168,13 +240,15 @@ def service_problem(live, problem):
         live.hosts = ["someone-else.up.railway.app"]
     elif problem == "second address":
         live.hosts = [HOST, "someone-else.up.railway.app"]
+    elif problem == "custom address":
+        live.hosts = [HOST, "orders.example.invalid"]
     elif problem == "staging":
         live.write_note(host="factory-ledger-mcp-staging-production.up.railway.app")
 
 
 SERVICE_PROBLEMS = [
     "no note", "damaged note", "name moved to another service", "renamed", "other address",
-    "second address", "staging",
+    "second address", "custom address", "staging",
 ]  # fmt: skip
 
 
@@ -210,14 +284,52 @@ def test_configure_stops_before_any_change(live, problem, tmp_path):
     assert live.changes == [] and LIVE not in str(stopped.value)
 
 
+def downs(live):
+    return [args for args, _ in live.changes if args[0] == "down"]
+
+
 def test_turn_off_locks_then_stops_it_and_checks(live, monkeypatch, capsys):
-    answers = iter([False, True, False, True, True, True])
+    live.deployments = [["SUCCESS", "REMOVED"], ["REMOVING", "REMOVED"], ["REMOVED", "FAILED"]]
+    answers = iter([True, False, True, True, True])
     monkeypatch.setattr(setup_live, "is_off", lambda host: next(answers))
     live.run("turn-off", "--go-live")
     (lock, value), (down, _) = live.changes
     assert lock[2] == "MCP_AUTH_MODE" and value == "locked" and down[0] == "down"
     assert lock[-1] == down[-1] == MINE
-    assert "OFF" in capsys.readouterr().out and next(answers, "used up") == "used up"
+    assert "is OFF" in capsys.readouterr().out and next(answers, "used up") == "used up"
+
+
+def test_a_release_still_starting_is_waited_out_and_taken_down(live, monkeypatch, capsys):
+    """Review 3, finding 3: A runs, B is building. Three quiet answers in between are not OFF."""
+    building = [["BUILDING", "REMOVED"]] * 5 + [["DEPLOYING", "REMOVED"]] * 5
+    live.deployments = [["BUILDING", "SUCCESS"], *building, ["SUCCESS", "REMOVED"], ["REMOVED"]]
+    monkeypatch.setattr(setup_live, "is_off", lambda host: True)  # nothing answers all along
+    live.run("turn-off", "--go-live")
+    assert len(downs(live)) == 2 and live.deployments == [["REMOVED"]]
+    assert "is OFF" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "state",
+    ["BUILDING", "DEPLOYING", "INITIALIZING", "QUEUED", "WAITING", "NEEDS_APPROVAL", "SLEEPING",
+     "CRASHED", "REMOVING", "SUCCESS", "SOMETHING_NEW"],
+)  # fmt: skip
+def test_never_off_while_any_deployment_could_still_come_up(live, monkeypatch, capsys, state):
+    live.deployments = [[state, "REMOVED"]]
+    monkeypatch.setattr(setup_live, "is_off", lambda host: True)
+    with pytest.raises(SystemExit, match=f"MAY STILL BE ON.*{state}"):
+        live.run("turn-off", "--go-live")
+    assert "is OFF" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("unclear", ["not json", "{}", "[{}]", "[1]", "too many"])
+def test_an_unclear_list_of_deployments_is_not_off(live, monkeypatch, unclear):
+    if unclear == "too many":
+        unclear = json.dumps([{"status": "REMOVED"}] * setup_live.MOST_DEPLOYMENTS)
+    live.deployments = [unclear]
+    monkeypatch.setattr(setup_live, "is_off", lambda host: True)
+    with pytest.raises(SystemExit, match="MAY STILL BE ON"):
+        live.run("turn-off", "--go-live")
 
 
 def test_turn_off_says_so_loudly_when_it_is_still_on(live, monkeypatch):

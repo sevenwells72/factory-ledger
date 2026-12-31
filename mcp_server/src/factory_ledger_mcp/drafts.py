@@ -36,6 +36,10 @@ PLANT_TIME = ZoneInfo("America/New_York")
 MAX_DECIMALS = 4
 TICKET_TTL = 24 * 3600
 MAX_TICKETS = 500
+# After any of these, FL may or may not have saved what was sent.
+UNCLEAR = {
+    "timeout", "unavailable", "upstream_failure", "invalid_response", "response_too_large",
+}  # fmt: skip
 SOURCE_TAG = "Entered through the Claude connector."
 
 PREPARE_DESCRIPTION = (
@@ -94,7 +98,9 @@ PREPARE_SCHEMA = {
                         "type": "number",
                         "minimum": 0,
                         "maximum": 1000000,
-                        "description": "Price per the unit above, only if the person gave it.",
+                        "description": "Price per the unit above, only if the person gave it. Not "
+                        "with pouches: Factory Ledger orders those by the case, so ask for the "
+                        "number of cases and the price per case.",
                     },
                 },
             },
@@ -137,6 +143,7 @@ class Ticket:
     arguments: dict
     expires_at: float
     receipt: dict | None = field(default=None)
+    unclear: bool = False  # a save was sent and FL's answer never came
 
 
 def validate(schema, arguments):
@@ -230,6 +237,15 @@ class OrderDrafts:
         refuse_email((arguments.get("customer") or {}).get("name"))
         for line in arguments["lines"]:
             refuse_email(line["product_name"])
+            if line["unit"] == "pouches" and "unit_price" in line:
+                # FL's order screen turns pouches into cases but keeps the price number, so $2 a
+                # pouch would become $2 a case. Only the person can say the price per case.
+                raise ToolFailure(
+                    "price_per_pouch",
+                    "Nothing was saved. Factory Ledger sells pouches by the case, and a price per "
+                    "pouch would be read as a price per case. Ask the person for the number of "
+                    "cases and the price per case. Do not work the price out yourself.",
+                )
         numbers = [
             (
                 plain(line["quantity"], "A quantity"),
@@ -303,17 +319,29 @@ class OrderDrafts:
             )
         if ticket.receipt is None:
             # The yes can come hours later: a renamed or archived record stops the save.
-            await self._named(ticket.arguments)
+            try:
+                await self._named(ticket.arguments)
+            except ToolFailure as exc:
+                if ticket.unclear:
+                    exc.payload["message"] = (
+                        "An earlier try may already have saved this draft, and it could not be "
+                        "checked now. Look in Needs details before preparing it again."
+                    )
+                raise
         body = {"id": ticket.draft_id, "version": 0, "form": ticket.form}
         try:
             saved = await self._fl("POST", PATH, json=body)
         except ToolFailure as exc:
-            if exc.payload["error"] in {"timeout", "unavailable", "upstream_failure"}:
+            details = exc.payload.get("details")
+            reason = details.get("detail") if isinstance(details, dict) else None
+            code = reason.get("error_code") if isinstance(reason, dict) else None
+            if exc.payload["error"] in UNCLEAR:
+                ticket.unclear = True
                 exc.payload["message"] = (
                     "Factory Ledger did not confirm the draft. It may or may not be saved. Call "
                     "again with the same ticket: that can never make a second draft."
                 )
-            elif exc.payload.get("status") == 409:
+            elif exc.payload.get("status") == 409 and code == "DRAFT_CHANGED":
                 # The ID was made for this ticket alone, so FL already holds its draft.
                 raise ToolFailure(
                     "already_handled",

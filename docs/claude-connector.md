@@ -23,6 +23,7 @@ stock entry was created.
 - Anything the person did not say stays blank and is listed as missing.
 - **Two steps, one ticket.** `prepareOrderDraft` checks everything and saves nothing. `saveOrderDraft` saves exactly what was shown, by its ticket, which is good for one day. Repeating a save with the same ticket can never make a second draft, even after someone changed, finished or discarded the first. The same order entered again on purpose gets a new ticket, and Claude is shown any drafts already waiting for that customer.
 - Tickets are kept in memory. If the service restarts after an unclear save, look in Needs details before entering the order again.
+- A price per pouch is refused. Factory Ledger's order screen turns pouches into cases but keeps the price number, so $2 a pouch would become $2 a case. Claude must ask for the number of cases and the price per case. Pouches without a price are accepted.
 - Numbers with more than 4 decimal places are refused, never rounded. Looking someone up by email address is refused, because lookups are kept in the server log.
 - Drafts are off unless `MCP_DRAFTS_ENABLED=true`, and Arturo's floor role cannot save them.
 - Claude is told to show the draft and get a yes first, and the action is marked as one that saves something. Whether Claude asks each time also depends on the person's own Claude settings. The protection that does not depend on Claude is that only a draft can be saved.
@@ -65,10 +66,11 @@ command that changes something refuses to run without `--go-live`.
 | 6 | Michael | in Duet: compares two orders and one stock number with the live screens, saves one draft marked TEST, discards it on the live Needs details screen |
 
 - **Michael's live key is reused, not replaced.** It is the file `~/.config/factory-ledger/blubber_key`, which approved corrections also use. No live database change is needed.
+- **Railway tool:** version 5.90 or newer (`railway upgrade`). The script checks this before it reads the key. Its commands and answers were checked against the source of 5.90.6 and the option parser of 5.91.2, not against a signed-in Railway account. An unfamiliar answer stops it. The folder must be linked to gleaming-solace and its production environment.
 - That key has owner rights in Factory Ledger. The connector's own code limits it to lookups and new drafts. It is stored as a variable on the connector's Railway service.
 - Drafts are on from the start, because a draft holds no stock and creates no order.
 - The live app, database, dashboard and staff screens are not deployed or changed.
-- **To turn it off:** `python3 mcp_server/scripts/setup_live.py turn-off --go-live`. It locks the service, takes it down, and says OFF only after checking three times. If it cannot be sure, it says so and what to do. Removing the connector in Claude also stops Claude using it.
+- **To turn it off:** `python3 mcp_server/scripts/setup_live.py turn-off --go-live`. It locks the service, takes it down, waits out any release still starting (up to 15 minutes), and says OFF only when Railway shows no deployment that could still come up, three checks in a row. If it cannot be sure, it says so and what to do. Removing the connector in Claude also stops Claude using it.
 - After it is proven, remove `Factory Ledger TEST` in Claude so the two are not confused.
 - Requirement B44 (dictated sales orders become drafts) is what this delivers. Marking it done in the tracker is Michael's call after the live test.
 

@@ -37,6 +37,13 @@ PLACE = ["--project", PROJECT, "--environment", ENVIRONMENT]
 CALLBACK_PATH = "/oauth/google/callback"
 DOMAIN = re.compile(r"\b([a-z0-9-]+\.up\.railway\.app)\b")
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+# Every command and answer below was read in this version's own source. 4.30.3 lacks several.
+OLDEST_TOOL = (5, 90)
+# A deployment in one of these can never serve again. Every other state, also an unknown one,
+# is treated as able to come up. SUCCESS is the only one `railway down` can remove.
+FINISHED = {"REMOVED", "FAILED", "SKIPPED"}
+MOST_DEPLOYMENTS = 1000  # the most Railway lists at once
+OFF_CHECKS, OFF_WAIT = 150, 6  # 15 minutes: a release that is still building is waited out
 
 
 class NoRedirects(urllib.request.HTTPRedirectHandler):
@@ -81,19 +88,45 @@ def verified_key():
     return key
 
 
-def linked_project():
+def right_tool():
+    """Before anything else, and before the live key is read."""
+    found = re.search(r"\b(\d+)\.(\d+)\.\d+\b", railway("--version"))
+    if not found or tuple(map(int, found.groups())) < OLDEST_TOOL:
+        stop("the Railway tool on this Mac is too old for these steps. Run: railway upgrade")
+
+
+def answer(*args):
     try:
-        return json.loads(railway("status", "--json")).get("id")
+        return json.loads(railway(*args))
     except ValueError:
-        stop("Railway's answer could not be read.")
+        stop(f"Railway's answer to '{' '.join(args[:2])}' could not be read.")
+
+
+def linked_here():
+    """Is this folder linked to the right project AND environment? `railway add` uses both."""
+    status = answer("status", "--json")
+    if not isinstance(status, dict) or status.get("id") != PROJECT:
+        return False
+    listed = answer("environment", "list", "--json")
+    rows = listed.get("environments") if isinstance(listed, dict) else None
+    linked = [r.get("id") for r in rows or [] if isinstance(r, dict) and r.get("isLinked") is True]
+    return linked == [ENVIRONMENT]
+
+
+def addresses(found):
+    """Every address in Railway's answer, whole, custom ones too. Anything unfamiliar stops."""
+    if not isinstance(found, dict) or not ({"domain", "domains"} & set(found)):
+        stop("Railway's list of addresses could not be read.")
+    rows = found["domains"] if "domains" in found else [found["domain"]]
+    hosts = [row.get("domain") if isinstance(row, dict) else row for row in rows or []]
+    if not all(isinstance(host, str) and host for host in hosts):
+        stop("Railway's list of addresses could not be read.")
+    return [host.removeprefix("https://") for host in hosts]
 
 
 def services():
     """{service ID: name}, or stop. The live app must be in the list, or it is not believed."""
-    try:
-        found = json.loads(railway("service", "list", "--json", *PLACE))
-    except ValueError:
-        stop("Railway's list of services could not be read.")
+    found = answer("service", "list", "--json", *PLACE)
     rows = found.get("services", []) if isinstance(found, dict) else found
     listed = {
         row["id"]: row["name"]
@@ -116,39 +149,44 @@ def pinned():
         stop("the note about the live connector's service is damaged.")
     if services().get(service) != SERVICE:
         stop("Railway does not show that service under the expected name any more.")
-    domains = DOMAIN.findall(railway("domain", "list", "--json", *PLACE, "--service", service))
-    if set(domains) != {host}:
+    if addresses(answer("domain", "list", "--json", *PLACE, "--service", service)) != [host]:
         stop("that service's address is not the one noted when it was created.")
     return service, host
 
 
 def check():
+    right_tool()
     verified_key()
     print("OK   the live key on this Mac works and belongs to Michael. It will be reused.")
-    linked = linked_project() == PROJECT
-    print("OK  " if linked else "TODO", "this folder is linked to the gleaming-solace project")
+    linked = linked_here()
+    print("OK  " if linked else "TODO", "this folder is linked to gleaming-solace, production")
     exists = SERVICE in services().values()
     print(f"OK   {SERVICE} exists" if exists else "TODO create the service")
     print("Nothing was set up or changed. (Factory Ledger notes when a key was last used.)")
 
 
 def create():
+    right_tool()
     verified_key()
-    if linked_project() != PROJECT:
-        stop("link this folder to the gleaming-solace project first (railway link).")
+    if not linked_here():
+        stop("link this folder to gleaming-solace and its production environment (railway link).")
     before = services()
     if SERVICE in before.values() or NOTE_FILE.exists():
         stop(f"{SERVICE} already exists or was set up before. Look at it before going on.")
-    railway("add", "--service", SERVICE, "--json")
-    made = [key for key, name in services().items() if key not in before and name == SERVICE]
-    if len(made) != 1 or not UUID.fullmatch(made[0]):
-        stop("the new service could not be identified for certain. Look in Railway.")
-    hosts = set(DOMAIN.findall(railway("domain", "--json", *PLACE, "--service", made[0])))
-    if len(hosts) != 1:
+    # Only the ID Railway gives back for THIS request counts. Never one found by its name.
+    made = answer("add", "--service", SERVICE, "--json")
+    service = made.get("id") if isinstance(made, dict) else None
+    if not UUID.fullmatch(str(service)) or made.get("name") != SERVICE or service in before:
+        stop("Railway did not say which service it made. Look in Railway before going on.")
+    now = services()
+    if [key for key, name in now.items() if name == SERVICE] != [service]:
+        stop("the service Railway made is not the only one with that name there. Look in Railway.")
+    hosts = addresses(answer("domain", "--json", *PLACE, "--service", service))
+    if len(hosts) != 1 or not DOMAIN.fullmatch(hosts[0]):
         stop("the service was created, but its web address could not be read. Look in Railway.")
-    host = hosts.pop()
+    host = hosts[0]
     NOTE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    NOTE_FILE.write_text(json.dumps({"service_id": made[0], "host": host}) + "\n")
+    NOTE_FILE.write_text(json.dumps({"service_id": service, "host": host}) + "\n")
     print(f"Created {SERVICE}. It is empty and not running anything.")
     print(f"Address:              https://{host}")
     print(f"Google redirect URI:  https://{host}{CALLBACK_PATH}")
@@ -166,6 +204,7 @@ def google_client(path, callback):
 
 
 def configure(google_file, email):
+    right_tool()
     email = email.strip().lower()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         stop("give the Google email Michael signs in with.")
@@ -202,6 +241,7 @@ def configure(google_file, email):
 
 
 def deploy():
+    right_tool()
     service, host = pinned()
     at = [*PLACE, "--service", service]
     railway("up", str(PACKAGE), "--path-as-root", "--detach", "--yes", *at)
@@ -220,27 +260,47 @@ def is_off(host):
         return False  # unclear is not off
 
 
+def deployment_states(at):
+    """The state of every deployment of this service, or stop."""
+    rows = answer("deployment", "list", "--json", "--limit", str(MOST_DEPLOYMENTS), *at)
+    if not isinstance(rows, list) or len(rows) >= MOST_DEPLOYMENTS:
+        stop("Railway's list of deployments could not be read in full.")
+    states = [row.get("status") if isinstance(row, dict) else None for row in rows]
+    if not all(isinstance(state, str) and state for state in states):
+        stop("Railway's list of deployments could not be read in full.")
+    return states
+
+
 def turn_off():
     try:
+        right_tool()
         service, host = pinned()
         at = [*PLACE, "--service", service]
-        # Locked first, so nothing can bring it back open; then take the running copy down.
+        # Locked first, so nothing started from here on can come up open.
         name = "MCP_AUTH_MODE"
         railway("variable", "set", name, "--stdin", "--skip-deploys", *at, value="locked")
-        railway("down", "--yes", *at)
-        sure = 0
-        for _ in range(30):
-            sure = sure + 1 if is_off(host) else 0
+        print("Locked. Taking it down, and waiting out any release still starting (up to 15 min).")
+        sure, reason = 0, ""
+        for _ in range(OFF_CHECKS):
+            try:
+                states = deployment_states(at)
+                if "SUCCESS" in states:
+                    railway("down", "--yes", *at)
+                left = sorted(set(states) - FINISHED)
+                quiet = not left and is_off(host)
+                reason = f"still there: {', '.join(left)}." if left else "it still answers."
+            except SystemExit as unclear:  # one unclear answer: ask again, but it is not OFF
+                quiet, reason = False, str(unclear)
+            sure = sure + 1 if quiet else 0
             if sure == 3:
-                print("The live connector is OFF. Checked three times in a row.")
+                print("The live connector is OFF: every deployment is gone. Checked three times.")
                 return
-            time.sleep(6)
-        reason = "it still answers, or its answer is unclear."
+            time.sleep(OFF_WAIT)
     except SystemExit as stopped:
         reason = str(stopped)
     raise SystemExit(
         f"THE LIVE CONNECTOR MAY STILL BE ON ({reason}) Remove it in Claude (Plugins), and in "
-        f"Railway open {SERVICE} and remove its active deployment."
+        f"Railway open {SERVICE}, cancel any deployment in progress and remove the active one."
     )
 
 
