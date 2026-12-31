@@ -263,6 +263,12 @@ Pointer syntax: file::text means search that file for that exact text (a section
   - `tests/test_db_pool_wait.py`, `tests/test_audit_savepoints_lotcodes.py`
 - Risk: **High**
 
+### Claude and ChatGPT connector
+- Code: `mcp_server/` (a separate service with its own environment; not part of the FastAPI app, not deployed by a merge). Lookups: `mcp_server/src/factory_ledger_mcp/adapter.py`. Order drafts: `mcp_server/src/factory_ledger_mcp/drafts.py`, which calls `order_drafts.py`. Sign-in: `mcp_server/src/factory_ledger_mcp/auth.py`
+- Docs: `docs/claude-connector.md`, `mcp_server/README.md`
+- Tests: `mcp_server/tests/test_*.py` (run from `mcp_server/`, see its README)
+- Risk: **High** for sign-in, keys and drafts
+
 ### Deployment and operations
 - Config: `Procfile`, `netlify.toml`, `requirements.txt`; deploy watch paths live in each Railway service's settings (FastAPI, exceptions-sweep, expire-tickets and their staging copies)
 - Docs and checks:

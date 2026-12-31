@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-31 10:34 — Factory Ledger connector for Claude: lookups and order drafts (not deployed)
+- **File(s) changed:** `mcp_server/`, `docs/claude-connector.md`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Ported the October read-only connector (17 lookups) to a branch from current main. Added Claude's sign-in address, a saveOrderDraft action (off by default, new drafts only, names checked against FL), a production setting locked to the live address, a test-copy setup script and a guide. main.py, the dashboard and the database are unchanged.
+- **Why:** Michael asked on 2026-12-31 to build the connector, including draft orders, on a separate branch with nothing going live.
+
+---
+
 ## 2026-12-31 10:25 — Completed the Stock review for PR #518
 - **File(s) changed:** `dashboard/archive.js`, `dashboard/index.html`, `dashboard/layout.css`, `dashboard/stock.js`, `stock_check.py`, `tests/test_stock_check.py`, `tests/test_stock_redesign.js`, `tests/visual/dashboard-preview.mjs`, `tests/visual/stock-fixture.mjs`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`
 - **What changed:** Verified all five layouts, order and purchase details, bilingual refresh behavior and unchanged role controls. Local Python passed 10,398 tests with one conditional skip. All 1,282 JavaScript and browser tests passed. The separate dashboard audit matched main.
