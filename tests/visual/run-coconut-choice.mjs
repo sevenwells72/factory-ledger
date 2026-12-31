@@ -74,7 +74,9 @@ try {
   assert.equal(await type('MACAROON').getAttribute('aria-checked'), 'true', 'no granola Make yet: the recipe');
   await card.screenshot({path: out + '/1-start.png'});
   await oats.click();
-  await card.scrollIntoViewIfNeeded();
+  // Put the tap target clear of both sticky bars before measuring. Otherwise
+  // Playwright can scroll to expose the button between measurement and tap.
+  await card.evaluate(el => el.scrollIntoView({block: 'center', behavior: 'instant'}));
   const top = (await card.boundingBox()).y;
   await answer(/^\/make\/prepare$/, () => type('MEDIUM').click());
   await page.locator(`#resolution [data-coconut="${id.MEDIUM}"][aria-checked=true]`).waitFor();

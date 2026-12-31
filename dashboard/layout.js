@@ -311,7 +311,7 @@
     root.addEventListener('fl-tab-change',e=>renderMenu(e.detail));
     root.FLPersonSelect?.on(()=>renderMenu(new URLSearchParams(location.search).get('section')));
     new MutationObserver(()=>{
-      if(!main)html.lang=read('fl-language')==='es'?'es':'en';
+      // The page sets html.lang before relabeling its button, even if storage is blocked.
       renderMenu();$('.fl-record-long').textContent=$('.fl-record-short').textContent=t('Record entry','Registrar');
       $('#global-search').placeholder=t('Search SKU, lot, order, customer, receipt…','Buscar SKU, lote, pedido, cliente, recibo…');
       $('#refresh-btn').textContent=t('Refresh','Actualizar');
@@ -353,7 +353,12 @@
       const script=doc.createElement('script');script.src=source.querySelector('script[src^="'+name+'.js"]').src;
       await new Promise((resolve,reject)=>{script.onload=resolve;script.onerror=reject;doc.head.append(script);});
     };
-    await load('fetch-timeout');await load('receipt-shell');
+    // The dashboard request helper needs both stores. If the browser denies
+    // access, keep the menu and language button usable without those requests.
+    let storageAvailable=false;
+    try{storageAvailable=!!(root.sessionStorage&&root.localStorage);}catch(_){}
+    if(storageAvailable)await load('fetch-timeout');
+    await load('receipt-shell');
     const bar=source.querySelector('#fl-topbar'), sidebar=source.querySelector('#fl-sidebar');
     bar.querySelector('#health-badge').remove();
     const calendar=$('[data-mini-calendar]');

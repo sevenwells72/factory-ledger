@@ -83,7 +83,7 @@ module.exports=({test,assert,visit})=>{
   });
 
   test('Edit takes the corrected PO back to Sales Orders and both handoffs stay in preview without warning',async t=>{
-    const {page,warned}=await reviewed(t);
+    const {page,warned}=await reviewed(t,{switchOff:true});
     await page.locator('#resolution').getByRole('button',{name:'Edit entry'}).click();
     await page.waitForSelector('#so-review-po');
     assert.equal(new URL(page.url()).searchParams.get('layout'),'new');

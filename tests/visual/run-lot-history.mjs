@@ -39,7 +39,8 @@ try {
     },theme);
     const page=await context.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(origin+'/dashboard/index.html?section=operations',{waitUntil:'domcontentloaded'});
+    await page.goto(origin+'/dashboard/index.html?layout=classic&section=operations',{waitUntil:'domcontentloaded'});
+    // Lot links inside the collapsible inventory panels belong to classic Home.
     const history=page.locator('#ingredients-panels .lot-history-action').filter({hasText:'Lot history'}).first();
     await history.waitFor({state:'attached'});
     // Expand the normal inventory panel with one tap, then follow its link.
@@ -75,7 +76,7 @@ try {
     assert.equal(await freeRow.locator('[data-on-hold]').count(),0);
     await page.screenshot({path:path.join(out,`held-history-${width}-${theme}.png`),fullPage:true});
     // Finished-product entry must open both directions.
-    await page.goto(origin+'/dashboard/index.html?section=operations',{waitUntil:'domcontentloaded'});
+    await page.goto(origin+'/dashboard/index.html?layout=classic&section=operations',{waitUntil:'domcontentloaded'});
     const finished=page.locator(`#finished-goods-panels .lot-history-action[href*="product_id=${info.finished[0]}"]`);
     await finished.waitFor({state:'attached'});
     const panel=finished.locator('xpath=ancestor::div[contains(@class,"collapsible-body")]');

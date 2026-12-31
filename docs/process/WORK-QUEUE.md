@@ -48,6 +48,7 @@ All four lanes (pallets and shipping papers, staging, small gaps, packing) are b
 
 | Job | Who | State |
 |---|---|---|
+| Enable the new layout for everyone (Michael) | Codex, December 30, 9:59 PM New York | Built in #517 from c23072d9. Enable the published changes in #513, #514 and #515 for all devices. |
 | New layout follow-up (Michael) | Codex, December 30, 7:31 PM New York | Draft #515 fixes the five #514 findings and two tablet readability problems. Awaiting tablet feedback. Switch off. |
 | New layout low stock and unsaved work (Michael) | Codex, December 30, 2:25 PM New York | Built in #514 from 84d9d631. Five review fixes added December 30 after 824ead72. Switch off. Awaiting re-review. |
 | Dashboard redesign (Michael’s scope exception) | Codex, December 30, 11:14 AM New York | Built in #513, default off. Awaiting independent review and Michael’s GO LIVE |

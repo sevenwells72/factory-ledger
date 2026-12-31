@@ -56,6 +56,10 @@ try {
   page.setDefaultTimeout(30000);
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', r => new URL(r.request().url()).origin === origin ? r.continue() : r.abort());
+  // Exercise the classic toolbar on every page, including after following a link.
+  await page.route('**/layout-default.js*', r => r.fulfill({
+    contentType: 'text/javascript', body: 'window.FL_NEW_LAYOUT = false;'
+  }));
   const atHome = async () => { await page.waitForURL(u => new URL(u).pathname === home); await page.locator('html[data-fl-shell]').waitFor({state: 'attached'}); };
   const choose = async (picker, query, scope = page) => {
     const box = scope.locator('[data-picker="' + picker + '"]');
