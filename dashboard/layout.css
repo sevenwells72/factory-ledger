@@ -1,4 +1,4 @@
-/* Preview rules only. The current layout remains the fallback. */
+/* The shared layout. Classic remains the fallback. */
 html[data-layout=new] {
   --fl-side-w: 252px;
   --fl-topbar-h: 64px;
@@ -75,7 +75,10 @@ html[data-layout=new] {
     & .fl-topbar .rc-label {font-size:12px;white-space:normal;max-width:74px;text-align:center}
     & .fl-topbar .fl-icon-btn {width:40px;min-width:40px}
     & .fl-topbar .fl-user-btn {padding:0 4px;min-width:40px}
-    & .fl-topbar .fl-record-short {max-width:54px;white-space:normal;text-align:center}
+    & .fl-topbar .fl-record-short {white-space:normal;text-align:center}
+    /* Keep the original user control inside the bar while the avatar loads. */
+    & .layout-tool .fl-topbar .fl-user {flex-shrink:1;min-width:0}
+    & .layout-tool .fl-topbar .fl-person-chip > .fl-person-change {max-width:100%;white-space:normal;overflow-wrap:anywhere}
   }
 }
 html[data-layout=new] {
@@ -210,13 +213,17 @@ html[data-layout=new] {
   &[data-fl-sidebar=collapsed] .fl-nav-link .fl-nav-badge:not([hidden]) {display:inline-flex}
   & #cal-range-label:empty {display:none}
   @media(min-width:741px) {& .fl-topbar .fl-user-name {display:inline}}
-  & .fl-topbar .fl-record-short {max-width:none}
+  /* Wide system fonts need room for the date and user button on phones. */
+  @media(max-width:420px) {
+    & .fl-topbar .fl-record-btn {padding:0 5px}
+    & .fl-topbar .fl-record-short {max-width:76px;font-size:13px}
+    & .fl-topbar .rc-label {max-width:64px}
+  }
   & .fl-topbar #layout-language, & .fl-topbar #language {min-width:40px}
   & .fl-topbar .fl-user-btn {min-width:42px}
   & #fl-user-menu[hidden] {display:none!important}
   @media(max-width:370px) {
-    & .fl-topbar .fl-record-btn {padding:0 5px}
-    & .fl-topbar .fl-record-short {max-width:62px;font-size:13px}
+    & .fl-topbar {gap:2px}
     & .fl-topbar .rc-label {max-width:53px}
     & .fl-topbar :is(.fl-icon-btn,#language,#layout-language,.fl-user-btn) {min-width:36px;width:36px}
   }

@@ -276,6 +276,19 @@ test('Ordinary addresses follow the shared layout setting on desktop, tablet and
   }
 });
 
+test('The phone toolbar fits wider system fonts in both languages',async t=>{
+  for(const lang of ['en','es']){
+    const {page}=await visit(t,'/entry.html?layout=new',{phone:true,person:'Arturo',lang});
+    await page.locator('#fl-topbar .fl-user-btn').waitFor();
+    await page.addStyleTag({content:'.fl-topbar .fl-record-short,.fl-topbar .rc-label {font-family:Verdana,sans-serif;letter-spacing:1px}'});
+    for(const width of [360,375,390]){
+      await page.setViewportSize({width,height:844});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
+        document.querySelector('#fl-topbar .fl-user-btn').getBoundingClientRect().right<=innerWidth),lang+' '+width);
+    }
+  }
+});
+
 test('With the switch off, ordinary addresses keep classic navigation and leave the preview warnings inactive',async t=>{
   const {page}=await visit(t,'/',{switchOff:true});
   for(const path of ['/','/office.html','/purchase-orders.html','/pallets.html','/entry.html']){
