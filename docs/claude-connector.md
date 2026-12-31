@@ -4,7 +4,10 @@ Lets Claude, including Claude Duet, look things up in Factory Ledger and save an
 order draft. Built December 31, 2026 from the October read-only connector
 (`feat/mcp-readonly`), which it replaces. Code: `mcp_server/`.
 
-**Status: built and tested with made-up data. Not deployed, not connected, nothing live.**
+**Status: working on the test copy. Nothing live.** On December 31, 2026 Michael signed in with
+Google from Claude and used it in Claude Duet: product and order lookups matched the test
+database, and one draft was saved only after his yes (draft `40328154`). No sales order and no
+stock entry was created.
 
 ## What it can and cannot do
 
@@ -53,4 +56,4 @@ Needs Michael's GO LIVE, a clean review by a different agent, and the test above
 ## Known limits
 
 - One copy of the service at a time. After every restart or deploy, reconnect in Claude and sign in again.
-- Anthropic says connectors carry over to Duet, but does not clearly say so for one added by URL. Step 6 settles it.
+- Claude can keep old sign-in details for a connector. If the service's sign-in address ever changes, remove the connector in Claude and add it again; Connect alone may not be enough.
