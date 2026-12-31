@@ -43,14 +43,30 @@ stock entry was created.
 
 To turn it off, set `MCP_AUTH_MODE=locked` on that service and redeploy.
 
-## Before the live system
+## Going live
 
-Needs Michael's GO LIVE, a clean review by a different agent, and the test above passing in Duet.
+Prepared December 31, 2026. **Nothing below has been done.** It needs all three first: a clean
+review by a different agent, the reviewed version running and working on the test copy, and
+Michael's GO LIVE for exactly these steps.
 
-- Create a **separate** Railway service with `MCP_ENV=production`. That setting locks it to the live Factory Ledger address; the test service cannot be pointed there.
-- Use a separate Google client and token secret.
-- Start with `MCP_DRAFTS_ENABLED=false` (lookups only), then switch drafts on.
-- **Do not replace Michael's live personal key without checking who uses it.** The live record (`actors` id 1, name `Blubber`) was last used on December 28, 2026.
+`mcp_server/scripts/setup_live.py` does the work on the Mac that holds the live key. Every
+command that changes something refuses to run without `--go-live`.
+
+| Step | Who | What |
+|---|---|---|
+| 1 | agent | `check`: read-only. Confirms the live key works and what is missing |
+| 2 | agent | `create`: makes a separate, empty Railway service `factory-ledger-mcp` and prints its address |
+| 3 | Michael | makes a separate Google client, `Factory Ledger connector (live)`, with the printed redirect address, and downloads its file |
+| 4 | agent | `configure`, then `deploy`; `/health` must say `production`, `google` and `actor_mappings_verified: true` |
+| 5 | Michael | adds the connector in Claude as `Factory Ledger`, and signs in |
+| 6 | Michael | in Duet: compares two orders and one stock number with the live screens, saves one draft marked TEST, discards it on the live Needs details screen |
+
+- **Michael's live key is reused, not replaced.** It is the file `~/.config/factory-ledger/blubber_key`, which approved corrections also use. No live database change is needed.
+- That key has owner rights in Factory Ledger. The connector's own code limits it to lookups and new drafts. It is stored as a variable on the connector's Railway service.
+- Drafts are on from the start, because a draft holds no stock and creates no order.
+- The live app, database, dashboard and staff screens are not deployed or changed.
+- **To turn it off:** `python3 mcp_server/scripts/setup_live.py turn-off --go-live`. Every request is then refused. Removing the connector in Claude also stops Claude using it.
+- After it is proven, remove `Factory Ledger TEST` in Claude so the two are not confused.
 - Requirement B44 (dictated sales orders become drafts) is what this delivers. Marking it done in the tracker is Michael's call after the live test.
 
 ## Known limits
