@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {stockFixture} from './stock-fixture.mjs';
 import {startStaticServer} from './lib/server.mjs';
 import {installApiStub,buildTokenTable,loadFixture,API_HOST} from './lib/stub.mjs';
 
@@ -13,29 +14,19 @@ const server=await startStaticServer(path.resolve('dashboard'));
 const browser=await chromium.launch();
 const tokens=buildTokenTable(),today=tokens.get('{{TODAY}}');
 const product=(product_id,name,kind,on_hand_lb,extra={})=>({
-  product_id,name,kind,on_hand_lb,family:'granola',held_lb:0,recipe:[],owed_lb:0,used_lb:0,deliveries:[],
+  product_id,name,kind,on_hand_lb,family:'granola',held_lb:0,recipe:[],owed_lb:0,packable_lb:0,used_lb:0,deliveries:[],
   lots:on_hand_lb?[{code:'TEST-'+product_id,lb:on_hand_lb}]:[],...extra
 });
-const catalog=[
-  product(1,'Apple & maple clusters with whole rolled grains · resealable family pouch','finished',210,{case_size_lb:10,parent:2,owed_lb:390,packable_lb:160}),
-  product(2,'Apple and maple oat batch — extra toasted','batch',160,{batch_lb:80,recipe:[3,4]}),
-  product(3,'Rolled oats','ingredient',120,{used_lb:600}),
-  product(4,'Dried apples — unsweetened thin slices','ingredient',144,{used_lb:240,deliveries:[{expected_lb:37,expected_date:null}]}),
-  product(5,'Cinnamon','ingredient',18,{used_lb:66,deliveries:[{expected_lb:55,expected_date:tokens.get('{{TODAY+2}}')}]}),
-  product(6,'Shredded coconut','ingredient',415,{family:'coconut'}),
-  product(7,'Coconut batch','batch',0,{family:'coconut',recipe:[6]}),
-  product(8,'Coconut flakes','finished',350,{family:'coconut',case_size_lb:25,parent:7,owed_lb:150}),
-  product(9,'Vanilla sprinkles','finished',320,{family:'sprinkles',case_size_lb:10})
-];
+const {catalog,items}=stockFixture(tokens);
 // Deterministic sample catalog. No actual products, customers or balances are fetched.
-const flavors=['Orchard fruit and pumpkin seed','Maple pecan and sea salt','Vanilla bean and toasted rice',
-  'Spiced pear and brown sugar','Cocoa nib and hazelnut','Apricot, ginger and oat clusters'];
+const flavors=['Riverstone and kite seeds','Mistral crystal and fir','Starlace and cloud grain',
+  'Cinderbell and ice fruit','Emberveil and duskberry','Skybloom, frostroot and aster clusters'];
 for(let i=0;i<26;i++){
   const family=['granola','granola','coconut','graham','chips','sprinkles'][i%6];
   const id=100+i*5,flavor=flavors[i%flavors.length],suffix=' · '+(i+1);
   const batch=family==='coconut'||i%3===1?0:37*(i+2);
   catalog.push(product(id,flavor+' '+family+' batch'+suffix,'batch',batch,
-    {family,recipe:[family==='coconut'?6:id+1],batch_lb:112}));
+    {family,recipe:[family==='coconut'?20:id+1],batch_lb:112}));
   catalog.push(product(id+1,flavor+' concentrate'+suffix,'ingredient',i%3?0:i*57,
     {family,used_lb:i%3?0:31*i}));
   for(let j=0;j<3;j++){
@@ -44,11 +35,7 @@ for(let i=0;i<26;i++){
       'finished',qty,{family,parent:id,case_size_lb:size,sku:'DEMO-'+id+'-'+j}));
   }
 }
-catalog.push(product(701,'Unsweetened flakes · fine cut','ingredient',-9,{family:'coconut'}),
-  product(702,'Toasted oat clusters · trial batch','batch',0,{held_lb:126,lots:[{code:'TEST-HOLD',lb:126,held:true}]}));
-const items=[{product_id:1,product:catalog[0].name,owed_lb:390,short_lb:180,short_cases:18,on_hand_lb:210,held_lb:0,
-  first_date:today,source:{product_id:2,product:catalog[1].name,free_lb:160},ingredients:'enough',how:'make',batches:1,missing:[],
-  orders:[{order_number:'TEST',remaining_lb:390,short_lb:180,requested_ship_date:today}]}];
+catalog.push(product(701,'Glintdust curls · fine cut','ingredient',-17.25,{family:'coconut'}));
 const devices={computer:[1440,960],landscape:[1180,820],portrait:[820,1180],phone:[390,844]};
 const errors=[];
 async function capture(device,lang,theme){
@@ -101,7 +88,7 @@ async function capture(device,lang,theme){
       await page.unroute(flag);
     }
     await page.goto(server.origin+'/?layout=new');
-    await page.waitForFunction(()=>document.querySelector('#count-fill')?.textContent==='1'&&!document.querySelector('#refresh-btn.loading'));
+    await page.waitForFunction(()=>document.querySelector('#count-fill')?.textContent==='8'&&!document.querySelector('#refresh-btn.loading'));
     if(mobile){
       const actions=await page.locator('.floor-primary a,.floor-secondary a').evaluateAll(links=>
         links.map(a=>[new URL(a.href).searchParams.get('action'),a.getBoundingClientRect().height]));
@@ -109,7 +96,9 @@ async function capture(device,lang,theme){
       assert.ok(actions.every(([,height])=>height>=48));
       assert.equal(await page.locator('#list-alerts #health-badge').count(),0);
     }
-    assert.equal(await page.locator('#count-buy').textContent(),'2');
+    // Five urgent ingredients in the shared sample. A further high-coverage
+    // blocker moves up in Stock without changing the existing Home badge.
+    assert.equal(await page.locator('#count-buy').textContent(),'5');
     assert.equal(await page.locator('#global-search').getAttribute('placeholder'),lang==='en'?
       'Search SKU, lot, order, customer, receipt…':'Buscar SKU, lote, pedido, cliente, recibo…');
     await shot('home');
@@ -126,7 +115,7 @@ async function capture(device,lang,theme){
       assert.equal(await page.locator('#orders-table-container .order-row').count(),Number(due));
       assert.equal(await page.locator('#fl-tabbar [data-count=ship]').textContent(),due);
       await page.locator('#fl-tabbar a').first().click();
-      await page.waitForFunction(()=>document.querySelector('#count-fill')?.textContent==='1'&&!document.querySelector('#refresh-btn.loading'));
+      await page.waitForFunction(()=>document.querySelector('#count-fill')?.textContent==='8'&&!document.querySelector('#refresh-btn.loading'));
     }else{
       assert.ok(!(await page.locator('.day-card.today').innerText()).includes('Classic Granola'));
       await page.locator('.day-card.today').click();
@@ -148,9 +137,9 @@ async function capture(device,lang,theme){
     assert.equal(await page.locator('.stock-views [aria-pressed=true]').getAttribute('data-view'),mobile?'follow':'fill');
     for(const view of ['fill','buy','follow','all']){
       await page.locator('.stock-views [data-view='+view+']').click();
-      if(view==='all'&&width<=520){
-        const family=page.locator('.stock-filters select').last();
-        assert.ok((await family.boundingBox()).width>width*0.7,'Family filter needs room for Spanish');
+      if(view==='all'){
+        assert.equal(await page.locator('.stock-filters select').count(),0);
+        assert.equal(await page.locator('.stock-filters button:visible').count(),11);
       }
       await shot(view);
       if(view==='buy'){
@@ -167,10 +156,9 @@ async function capture(device,lang,theme){
       }
     }
     assert.equal(await page.locator('.stock-grid tbody tr').count(),catalog.filter(p=>p.held_lb||p.on_hand_lb).length);
-    assert.equal(await page.locator('.stock-filters button:visible').count()>0,width>=600);
-    await page.locator('.stock-tools .stock-choice').click();
-    assert.equal(await page.locator('.stock-grid tbody tr').count(),catalog.length);
-    await page.locator('.stock-tools input[type=search]').fill('Vanilla sprinkles');
+    await page.locator('.stock-zero input').check();
+    assert.equal(await page.locator('.stock-grid tbody tr').count(),catalog.filter(p=>!p.archived).length);
+    await page.locator('.stock-tools input[type=search]').fill('Starfall petals');
     assert.equal(await page.locator('.stock-grid tbody tr').count(),1);
     if(process.env.SMOKE){
       if(!mobile){

@@ -264,11 +264,14 @@ def test_yashan_batches_count_only_yashan_oats_in_season(client, seasons_world, 
 
 @pytest.mark.parametrize('role', ['floor', 'office', 'owner'])
 def test_named_people_can_read_it(client, actors, role):
-    to_make(client, key=actors[role]['key'])
+    key = actors[role]['key']
+    to_make(client, key=key)
+    assert client.get('/production/to-make?stock=true', headers=headers(key)).status_code == 200
 
 
 def test_it_needs_a_key(client):
-    assert client.get('/production/to-make', headers={'X-API-Key': 'wrong'}).status_code in (401, 403)
+    for path in ('/production/to-make', '/production/to-make?stock=true'):
+        assert client.get(path, headers={'X-API-Key': 'wrong'}).status_code in (401, 403)
 
 
 def test_what_is_left_of_a_batch_still_to_make_is_not_called_made_and_keeps_its_shortage(client, shop):
@@ -394,3 +397,51 @@ def test_stock_use_counts_only_effective_make_and_pack_inputs(client, shop):
     item = next(row for row in result['catalog'] if row['product_id'] == pid)
     assert item['used_lb'] == 24
     assert item['on_hand_lb'] == 122
+
+
+@pytest.mark.parametrize('repack', [False, True])
+def test_stock_shows_every_outstanding_delivery_without_changing_the_next_one(client, shop, repack):
+    cur = shop['cur']
+    if repack:
+        shop['small'] = _product(cur, 'small', 'finished', shop['token'], parent_batch_product_id=shop['chips']['id'])
+    order(shop, 'small' if repack else 'chips', 10, day(2))
+    supplier_name = 'Mill ' + shop['token']
+    cur.execute("INSERT INTO suppliers(name) VALUES (%s) RETURNING id", (supplier_name,))
+    supplier = cur.fetchone()['id']
+    for key, ref, qty, when, status in (
+            ('chips', '0004', 1, day(-5), 'cancelled'), ('chips', '0005', 2, day(-4), 'closed'),
+            ('chips', '0006', 3.4567, day(-1), 'open'), ('chips', '0007', 2.0001, day(4), 'open'),
+            ('chips', '0008', 2, None, 'open'), ('oats', '0009', 4.5678, None, 'open')):
+        cur.execute("""INSERT INTO expected_receipts(product_id,supplier_id,expected_qty,expected_date,reference_number,status)
+                       VALUES (%s,%s,%s,%s,%s,%s)""", (shop[key]['id'], supplier, qty, when, ref, status))
+    result = client.get('/production/to-make?stock=true', headers=headers()).json()
+    assert result['items'] == to_make(client)
+    [item] = result['items']
+    source = item['missing'][0] if repack else item
+    assert source['next_delivery'] == {'reference_number': '0006', 'expected_date': day(-1).isoformat(),
+                                       'expected_lb': 3.46, 'supplier': supplier_name, 'oats_kind': None}
+    catalog = {p['product_id']: p['deliveries'] for p in result['catalog']}
+    assert [(d['reference_number'], d['expected_date'], d['outstanding_lb']) for d in catalog[shop['chips']['id']]] == [
+        ('0006', day(-1).isoformat(), 3.4567), ('0007', day(4).isoformat(), 2.0001), ('0008', None, 2)]
+    [oats] = catalog[shop['oats']['id']]
+    assert (oats['expected_lb'], oats['outstanding_lb'], oats['supplier']) == (4.57, 4.5678, supplier_name)
+    assert catalog[shop['honey']['id']] == []
+
+
+def test_stock_includes_every_open_order_for_a_packaging_shortage(client, shop):
+    cur = shop['cur']
+    sleeve = shop['sleeve'] = _product(cur, 'foilsleeve', 'packaging', shop['token'])
+    order(shop, 'sleeve', 87, day(3))
+    cur.execute("INSERT INTO suppliers(name) VALUES (%s) RETURNING id", ('Luma Wrap ' + shop['token'],))
+    supplier = cur.fetchone()['id']
+    for ref, quantity, when in [('FX-R7', 7.875, day(6)), ('FX-V4', 18.25, None)]:
+        cur.execute("""INSERT INTO expected_receipts(product_id,supplier_id,expected_qty,expected_date,reference_number,status)
+                       VALUES (%s,%s,%s,%s,%s,'open')""", (sleeve['id'], supplier, quantity, when, ref))
+    [ordinary] = to_make(client)
+    result = client.get('/production/to-make?stock=true', headers=headers()).json()
+    assert sleeve['id'] not in {p['product_id'] for p in result['catalog']}
+    [row] = result['items']
+    incoming = row.pop('deliveries')
+    assert row == ordinary
+    assert [(d['reference_number'], d['outstanding_lb']) for d in incoming] == [('FX-R7', 7.875), ('FX-V4', 18.25)]
+    assert ordinary['next_delivery']['reference_number'] == 'FX-R7'

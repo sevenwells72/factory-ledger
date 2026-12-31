@@ -122,15 +122,19 @@
     return body;
   }
 
+  let pendingWrites = 0;
   async function run(ids, names, restore, onDone, onError) {
     const ok = await confirmDialog(confirmText(names, restore),
       restore ? label('Unarchive','Restaurar') : label('Archive','Archivar'));
     if (!ok) return;
+    pendingWrites++;
     try {
       await post(restore ? '/admin/products/unarchive' : '/admin/products/archive', ids);
       onDone();
     } catch (error) {
       onError(error.message || String(error));
+    } finally {
+      pendingWrites--;
     }
   }
 
@@ -165,7 +169,7 @@
   }
 
   const api = { confirmText, errorText, withArchivedQuery, tag, rowControls, rowCheckbox, rowClass,
-    showArchived, setShowArchived, canArchive, toolbar, bind, confirmDialog };
+    showArchived, setShowArchived, canArchive, toolbar, bind, confirmDialog, isSaving: () => pendingWrites > 0 };
   if (typeof module !== 'undefined') module.exports = api;
   root.FLArchive = api;
 })(typeof window === 'undefined' ? globalThis : window);
