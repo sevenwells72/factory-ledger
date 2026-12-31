@@ -40,7 +40,7 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 import jwt
 from mcp.server.auth.handlers.authorize import AuthorizationHandler
-from mcp.server.auth.handlers.metadata import MetadataHandler
+from mcp.server.auth.handlers.metadata import MetadataHandler, ProtectedResourceMetadataHandler
 from mcp.server.auth.handlers.register import RegistrationHandler
 from mcp.server.auth.handlers.revoke import RevocationHandler
 from mcp.server.auth.handlers.token import TokenHandler
@@ -55,12 +55,17 @@ from mcp.server.auth.provider import (
     TokenError,
     construct_redirect_uri,
 )
-from mcp.server.auth.routes import build_metadata, create_protected_resource_routes
+from mcp.server.auth.routes import build_metadata, build_resource_metadata_url
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.server.streamable_http import MCP_PROTOCOL_VERSION_HEADER
 from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE, RequestBodyLimitMiddleware
-from mcp.shared.auth import OAuthClientInformationFull, OAuthMetadata, OAuthToken
-from pydantic import AnyHttpUrl, AnyUrl, ValidationError
+from mcp.shared.auth import (
+    OAuthClientInformationFull,
+    OAuthMetadata,
+    OAuthToken,
+    ProtectedResourceMetadata,
+)
+from pydantic import AnyHttpUrl, AnyUrl, ValidationError, field_serializer
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
@@ -779,6 +784,37 @@ class IssuerMetadata(OAuthMetadata):
 
     authorization_response_iss_parameter_supported: bool = True
 
+    # pydantic turns "https://host" into "https://host/". Clients compare the issuer with
+    # `iss` character by character (RFC 9207) and stop the sign-in on that one slash.
+    @field_serializer("issuer")
+    def _exact_issuer(self, value) -> str:
+        return str(value).rstrip("/")
+
+
+class ResourceMetadata(ProtectedResourceMetadata):
+    """RFC 9728, naming the authorization server exactly as its own metadata does."""
+
+    @field_serializer("authorization_servers")
+    def _exact_issuers(self, values) -> list[str]:
+        return [str(value).rstrip("/") for value in values]
+
+
+def resource_metadata_route(url: str, issuer, scopes: list[str], name: str) -> Route:
+    resource = AnyHttpUrl(url)
+    metadata = ResourceMetadata(
+        resource=resource,
+        authorization_servers=[issuer],
+        scopes_supported=scopes,
+        resource_name=name,
+    )
+    return Route(
+        urlsplit(str(build_resource_metadata_url(resource))).path,
+        _cors(
+            request_response(ProtectedResourceMetadataHandler(metadata).handle), ["GET", "OPTIONS"]
+        ),
+        methods=["GET", "OPTIONS"],
+    )
+
 
 class Authenticator:
     """Owns the OAuth provider (google mode) and builds gates and discovery routes."""
@@ -866,17 +902,20 @@ class Authenticator:
             Route(CALLBACK_PATH, provider.handle_google_callback, methods=["GET"]),
         ]
         for group in ("office", "floor", "all"):
-            routes += create_protected_resource_routes(
-                resource_url=AnyHttpUrl(settings.resource_url(group)),
-                authorization_servers=[issuer],
-                scopes_supported=[f"{group}.read"]
-                + ([DRAFT_SCOPE] if group == "all" and settings.drafts_enabled else []),
-                resource_name=f"Factory Ledger — {group}",
+            scopes = [f"{group}.read"]
+            if group == "all" and settings.drafts_enabled:
+                scopes.append(DRAFT_SCOPE)
+            routes.append(
+                resource_metadata_route(
+                    settings.resource_url(group), issuer, scopes, f"Factory Ledger — {group}"
+                )
             )
-        routes += create_protected_resource_routes(
-            resource_url=AnyHttpUrl(settings.public_url + "/"),
-            authorization_servers=[issuer],
-            scopes_supported=all_scopes(settings.drafts_enabled),
-            resource_name="Factory Ledger",
+        routes.append(
+            resource_metadata_route(
+                settings.public_url + "/",
+                issuer,
+                all_scopes(settings.drafts_enabled),
+                "Factory Ledger",
+            )
         )
         return routes

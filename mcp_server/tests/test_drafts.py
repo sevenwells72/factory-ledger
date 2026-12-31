@@ -18,12 +18,14 @@ from .test_auth import (
     ADMIN,
     FLOOR,
     MCP_HEADERS,
+    OUTSIDER,
     PUBLIC_URL,
     FakeGoogle,
     bearer,
     google_settings,
     register,
     sign_in,
+    start_sign_in,
 )
 from .test_m0 import whoami_handler
 
@@ -290,6 +292,20 @@ async def test_claude_discovers_signs_in_and_sees_the_right_tools():
             await signed_in(client, email, scope)
             assert len(await tools(client)) == 17
             assert (await save(client, ORDER))["structuredContent"]["error"] == "write_blocked"
+
+
+async def test_sign_in_service_gives_one_identical_address_everywhere():
+    """Claude compares these exactly; a single extra slash stops the connection."""
+    async with google_app([]) as (client, _):
+        for path in ("/mcp", "/office/mcp", "/floor/mcp", ""):
+            url = "/.well-known/oauth-protected-resource" + path
+            assert (await client.get(url)).json()["authorization_servers"] == [PUBLIC_URL]
+        for name in ("oauth-authorization-server", "openid-configuration"):
+            assert (await client.get("/.well-known/" + name)).json()["issuer"] == PUBLIC_URL
+        client_id = (await register(client, redirect_uri=CLAUDE_CALLBACK))["client_id"]
+        for email in (ADMIN, OUTSIDER):  # accepted and refused answers both carry it
+            answer, _ = await start_sign_in(client, client_id, email, redirect_uri=CLAUDE_CALLBACK)
+            assert answer["iss"] == [PUBLIC_URL]
 
 
 async def test_refreshed_sign_in_keeps_the_draft_permission():

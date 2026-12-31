@@ -364,7 +364,7 @@ def observe(monkeypatch):
 async def test_discovery_metadata_matches_mcp_authorization_profile(google_stack):
     async with google_stack() as (client, _, _):
         metadata = (await client.get("/.well-known/oauth-authorization-server")).json()
-        assert metadata["issuer"].rstrip("/") == PUBLIC_URL
+        assert metadata["issuer"] == PUBLIC_URL
         assert metadata["authorization_endpoint"] == PUBLIC_URL + "/authorize"
         assert metadata["token_endpoint"] == PUBLIC_URL + "/token"
         assert metadata["registration_endpoint"] == PUBLIC_URL + "/register"
