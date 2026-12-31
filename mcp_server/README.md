@@ -11,8 +11,9 @@ Setup, status and go-live conditions: [docs/claude-connector.md](../docs/claude-
 - `MCP_WRITES_ENABLED=false` is the only accepted value. Orders, stock, shipments and voids
   cannot be changed here. Calls to historical write names return `write_blocked` before any FL
   request, and unknown names never reach FL.
-- `MCP_DRAFTS_ENABLED` (default `false`) adds `saveOrderDraft` (`drafts.py`) on `/mcp` only, for
-  owner and office people whose sign-in includes the `drafts.save` scope. It always posts a new
+- `MCP_DRAFTS_ENABLED` (default `false`) adds `prepareOrderDraft` and `saveOrderDraft`
+  (`drafts.py`) on `/mcp` only, for owner and office people whose sign-in includes the
+  `drafts.save` scope. Preparing saves nothing. Saving takes only a ticket and always posts a new
   draft (version 0) to `/order-drafts`. It cannot edit, discard or finish one.
 - `/mcp` exposes all **17** lookups. `/office/mcp` (14) and `/floor/mcp` (12) are lookups only.
 - The only POST lookups are `/products/resolve` and

@@ -14,14 +14,15 @@ stock entry was created.
 | | |
 |---|---|
 | Looks up | products, stock, lots, lot tracing, formulas, history, day summary, customers, orders, and a shipment preview (17 lookups) |
-| Saves | an unfinished order draft on the existing **Office → New order → Needs details** screen |
+| Saves | in two steps, prepare then save: an unfinished order draft on the existing **Office → New order → Needs details** screen |
 | Cannot | create, change, cancel or ship an order; hold stock; receive, make, pack, adjust or void; change or discard a draft |
 
 - A draft must be opened, reviewed and turned into an order by a person. A draft holds no stock.
 - Every product, and the customer when one is given, is checked against Factory Ledger by ID **and** exact name. If they disagree, nothing is saved.
 - An order can be saved with the customer blank, as on the existing screen. It is then listed as missing. That is deliberate: a blank is safer than a guess. A line without a product is not accepted.
 - Anything the person did not say stays blank and is listed as missing.
-- Repeating the same save on the same day does not make a second draft, also across midnight, and the answer says it was already there. A second, truly identical order on the same day is entered in Factory Ledger itself. A draft a person has changed is never overwritten.
+- **Two steps, one ticket.** `prepareOrderDraft` checks everything and saves nothing. `saveOrderDraft` saves exactly what was shown, by its ticket, which is good for one day. Repeating a save with the same ticket can never make a second draft, even after someone changed, finished or discarded the first. The same order entered again on purpose gets a new ticket, and Claude is shown any drafts already waiting for that customer.
+- Tickets are kept in memory. If the service restarts after an unclear save, look in Needs details before entering the order again.
 - Numbers with more than 4 decimal places are refused, never rounded. Looking someone up by email address is refused, because lookups are kept in the server log.
 - Drafts are off unless `MCP_DRAFTS_ENABLED=true`, and Arturo's floor role cannot save them.
 - Claude is told to show the draft and get a yes first, and the action is marked as one that saves something. Whether Claude asks each time also depends on the person's own Claude settings. The protection that does not depend on Claude is that only a draft can be saved.
@@ -56,8 +57,8 @@ command that changes something refuses to run without `--go-live`.
 
 | Step | Who | What |
 |---|---|---|
-| 1 | agent | `check`: read-only. Confirms the live key works and what is missing |
-| 2 | agent | `create`: makes a separate, empty Railway service `factory-ledger-mcp` and prints its address |
+| 1 | agent | `check`: sets up nothing. Confirms the live key works and what is missing. Factory Ledger notes when a key was last used |
+| 2 | agent | `create`: makes a separate, empty Railway service `factory-ledger-mcp`, notes its exact ID on this Mac, and prints its address. Every later step works only on that ID |
 | 3 | Michael | makes a separate Google client, `Factory Ledger connector (live)`, with the printed redirect address, and downloads its file |
 | 4 | agent | `configure`, then `deploy`; `/health` must say `production`, `google` and `actor_mappings_verified: true` |
 | 5 | Michael | adds the connector in Claude as `Factory Ledger`, and signs in |
@@ -67,7 +68,7 @@ command that changes something refuses to run without `--go-live`.
 - That key has owner rights in Factory Ledger. The connector's own code limits it to lookups and new drafts. It is stored as a variable on the connector's Railway service.
 - Drafts are on from the start, because a draft holds no stock and creates no order.
 - The live app, database, dashboard and staff screens are not deployed or changed.
-- **To turn it off:** `python3 mcp_server/scripts/setup_live.py turn-off --go-live`. Every request is then refused. Removing the connector in Claude also stops Claude using it.
+- **To turn it off:** `python3 mcp_server/scripts/setup_live.py turn-off --go-live`. It locks the service, takes it down, and says OFF only after checking three times. If it cannot be sure, it says so and what to do. Removing the connector in Claude also stops Claude using it.
 - After it is proven, remove `Factory Ledger TEST` in Claude so the two are not confused.
 - Requirement B44 (dictated sales orders become drafts) is what this delivers. Marking it done in the tracker is Michael's call after the live test.
 

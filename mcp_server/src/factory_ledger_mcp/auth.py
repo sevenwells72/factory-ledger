@@ -224,6 +224,10 @@ class GoogleOAuthProvider:
 
     # ----- clients: signed registrations, restricted to the exact callbacks we know -----
 
+    @property
+    def allowed_callbacks(self) -> set[str]:
+        return {CLAUDE_CALLBACK, self.settings.chatgpt_callback} - {""}
+
     def _client_secret_for(self, client_id: str) -> str:
         key = hashlib.sha256(("client-secret:" + self.settings.token_secret).encode()).digest()
         return hmac.new(key, client_id.encode(), hashlib.sha256).hexdigest()
@@ -239,6 +243,9 @@ class GoogleOAuthProvider:
                 client = RegisteredClient.model_validate(body["c"])
             except (KeyError, ValidationError):
                 return None
+            # A return address that is no longer allowed ends old registrations too.
+            if not {str(uri) for uri in client.redirect_uris or []} <= self.allowed_callbacks:
+                return None
             client.client_id = client_id
             if client.token_endpoint_auth_method != "none":
                 client.client_secret = self._client_secret_for(client_id)
@@ -248,9 +255,8 @@ class GoogleOAuthProvider:
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         # Claude's one callback, plus one exact ChatGPT callback if it was configured. Never
         # redirect credentials anywhere else, and never fetch a user-supplied metadata URL.
-        allowed = {CLAUDE_CALLBACK, self.settings.chatgpt_callback} - {""}
         for uri in client_info.redirect_uris or []:
-            if str(uri) not in allowed:
+            if str(uri) not in self.allowed_callbacks:
                 raise RegistrationError(
                     "invalid_redirect_uri",
                     "This return address is not one this service accepts",

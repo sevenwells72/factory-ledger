@@ -109,7 +109,9 @@ def deploy():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Set up the test-copy connector.")
+    parser = argparse.ArgumentParser(
+        description="Set up the test-copy connector.", allow_abbrev=False
+    )
     parser.add_argument("google_file", nargs="?")
     parser.add_argument("email", nargs="?")
     parser.add_argument("--deploy", action="store_true", help="after the SQL has run")

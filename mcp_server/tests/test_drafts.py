@@ -46,10 +46,22 @@ async def tools(client, group="all"):
     return (await rpc(client, group, "tools/list"))["result"]["tools"]
 
 
-async def save(client, arguments, group="all"):
-    return (await rpc(client, group, "tools/call", {"name": drafts.NAME, "arguments": arguments}))[
-        "result"
-    ]
+async def tool(client, name, arguments, group="all"):
+    params = {"name": name, "arguments": arguments}
+    return (await rpc(client, group, "tools/call", params))["result"]
+
+
+async def prepare(client, arguments):
+    return await tool(client, drafts.PREPARE, arguments)
+
+
+async def save(client, arguments):
+    """Both steps, as Claude does them after a yes. A refusal in step 1 is returned as it is."""
+    prepared = await prepare(client, arguments)
+    if prepared["isError"]:
+        return prepared
+    ticket = prepared["structuredContent"]["data"]["ticket"]
+    return await tool(client, drafts.SAVE, {"ticket": ticket})
 
 
 @pytest.fixture
@@ -96,17 +108,23 @@ def without_last_used(snapshot):
     return snapshot
 
 
-async def test_draft_is_the_only_thing_saved_and_a_repeat_makes_no_second_one(office):
+async def test_preparing_saves_nothing_and_saving_adds_only_the_draft(office):
     async with office() as (client, db):
         before = without_last_used(db.snapshot())
         assert before["customer_order_drafts"] == []
-        first = await save(client, ORDER)
+        prepared = (await prepare(client, ORDER))["structuredContent"]["data"]
+        assert prepared["saved"] is False and prepared["not_given"] == []
+        assert without_last_used(db.snapshot()) == before
+        ticket = {"ticket": prepared["ticket"]}
+        first = await tool(client, drafts.SAVE, ticket)
         assert not first["isError"], first
         data = first["structuredContent"]["data"]
         assert data["saved_as"] == "draft" and data["sales_order_created"] is False
         assert data["saved_by"] == "Michael" and data["still_missing"] == []
-        again = await save(client, ORDER)
-        assert again["structuredContent"]["data"]["draft_id"] == data["draft_id"]
+        assert data["already_confirmed_before"] is False
+        assert {k: data["saved_details"][k] for k in prepared["draft"]} == prepared["draft"]
+        again = (await tool(client, drafts.SAVE, ticket))["structuredContent"]["data"]
+        assert again["draft_id"] == data["draft_id"] and again["already_confirmed_before"] is True
         after = without_last_used(db.snapshot())
         rows = after.pop("customer_order_drafts")
         before.pop("customer_order_drafts")
@@ -124,8 +142,11 @@ async def test_draft_is_the_only_thing_saved_and_a_repeat_makes_no_second_one(of
             }
         ]
         assert form["source_note"] == "Phone call " + drafts.SOURCE_TAG
-        other = await save(client, ORDER | {"customer_po": "PO-78"})
-        assert other["structuredContent"]["data"]["draft_id"] != data["draft_id"]
+        # The same order again, prepared again, is a new order. The first one is pointed out.
+        second = (await prepare(client, ORDER))["structuredContent"]["data"]
+        assert [d["reference"] for d in second["open_drafts_for_this_customer"]] == [
+            data["reference"]
+        ]
 
 
 async def test_unsaid_details_stay_blank_and_are_reported(office):
@@ -200,22 +221,28 @@ async def test_switch_off_hides_and_refuses_drafts(office):
 
 async def test_floor_person_cannot_save_drafts(office):
     async with office(actor_role="floor", person="Arturo") as (client, db):
-        assert drafts.NAME not in {t["name"] for t in await tools(client)}
+        assert not drafts.NAMES & {t["name"] for t in await tools(client)}
         assert (await save(client, ORDER))["structuredContent"]["error"] == "write_blocked"
         assert db.sql("SELECT count(*) FROM customer_order_drafts") == "0"
 
 
-async def test_draft_already_opened_by_a_person_is_never_overwritten(office):
+@pytest.mark.parametrize("what", ["changed", "discarded"])
+async def test_a_repeat_never_touches_or_copies_what_a_person_did(office, what):
     async with office() as (client, db):
-        await save(client, ORDER)
-        db.sql("""UPDATE customer_order_drafts SET version=2,
-                  form=jsonb_set(form,'{notes}','"Luz called them"')""")
-        result = await save(client, ORDER)
-        assert result["structuredContent"]["status"] == 409
-        assert (
-            db.sql("SELECT version, form->>'notes' FROM customer_order_drafts")
-            == "2|Luz called them"
+        prepared = (await prepare(client, ORDER))["structuredContent"]["data"]
+        ticket = {"ticket": prepared["ticket"]}
+        await tool(client, drafts.SAVE, ticket)
+        db.sql(
+            """UPDATE customer_order_drafts SET version=2,
+               form=jsonb_set(form,'{notes}','"Luz called them"')"""
+            if what == "changed"
+            else """UPDATE customer_order_drafts SET discard_reason='test', finished_by=1,
+                    finished_at=now()"""
         )
+        before = db.sql("SELECT row_to_json(d) FROM customer_order_drafts d")
+        result = await tool(client, drafts.SAVE, ticket)
+        assert result["structuredContent"]["error"] == "already_handled"
+        assert db.sql("SELECT row_to_json(d) FROM customer_order_drafts d") == before
 
 
 async def test_lost_answer_says_it_is_safe_to_repeat():
@@ -224,6 +251,8 @@ async def test_lost_answer_says_it_is_safe_to_repeat():
             return httpx.Response(200, json={"results": [CUSTOMER]})
         if request.url.path == "/products/search":
             return httpx.Response(200, json={"products": [{"id": 2, "name": "MCP Test Batch"}]})
+        if request.url.path == "/order-drafts" and request.method == "GET":
+            return httpx.Response(200, json={"drafts": []})
         if request.url.path == "/order-drafts":
             raise httpx.ReadTimeout("synthetic")
         return whoami_handler([])(request)
@@ -232,7 +261,7 @@ async def test_lost_answer_says_it_is_safe_to_repeat():
         await signed_in(client, ADMIN)
         result = await save(client, ORDER)
         assert result["structuredContent"]["error"] == "timeout"
-        assert "safe" in result["structuredContent"]["message"]
+        assert "same ticket" in result["structuredContent"]["message"]
 
 
 # ----- Claude sign-in -----
@@ -284,10 +313,10 @@ async def test_claude_discovers_signs_in_and_sees_the_right_tools():
         )
         await signed_in(client, ADMIN)
         listed = {t["name"]: t for t in await tools(client)}
-        assert len(listed) == 18
-        assert listed[drafts.NAME]["annotations"]["readOnlyHint"] is False
+        assert len(listed) == 19
+        assert listed[drafts.SAVE]["annotations"]["readOnlyHint"] is False
         assert all(
-            t["annotations"]["readOnlyHint"] for name, t in listed.items() if name != drafts.NAME
+            t["annotations"]["readOnlyHint"] for name, t in listed.items() if name != drafts.SAVE
         )
         # A sign-in that asked only to read, and the floor role, never get the draft action.
         for email, scope in [(ADMIN, "all.read"), (FLOOR, "all.read drafts.save")]:
@@ -385,7 +414,7 @@ async def test_refreshed_sign_in_keeps_the_draft_permission():
         )
         assert refreshed.status_code == 200, refreshed.text
         client.headers.update(bearer(refreshed.json()["access_token"]))
-        assert len(await tools(client)) == 18
+        assert len(await tools(client)) == 19
 
 
 @pytest.mark.parametrize("value", ["1", "yes", "", "on"])
@@ -406,4 +435,4 @@ def test_claude_is_told_which_system_it_is_reading():
     assert "LIVE" in instructions(live) and "STAGING" not in instructions(live)
     assert "Nothing can be saved" in instructions(live)
     assert "STAGING" in instructions(google_settings(drafts_enabled=True))
-    assert drafts.NAME in instructions(google_settings(drafts_enabled=True))
+    assert drafts.SAVE in instructions(google_settings(drafts_enabled=True))

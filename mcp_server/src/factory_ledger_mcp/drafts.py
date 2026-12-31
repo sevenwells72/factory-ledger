@@ -1,17 +1,25 @@
-"""The one thing this connector may save: an unfinished office order draft.
+"""The one thing this connector may save: an unfinished office order draft, in two steps.
 
 A draft is an office note on FL's existing "Needs details" screen. It is not a sales
 order: it holds no stock and nothing ships from it. A person must open it there, review
-it and create the order. This module calls only POST /order-drafts, always as a NEW draft
-(version 0), so it can never overwrite or discard something a person typed.
+it and create the order.
 
-Names are checked against FL before saving. The caller supplies both the ID and the name
-it showed the person; if FL's record for that ID has another name, nothing is saved.
+  prepareOrderDraft  checks the names against FL and returns the exact draft and a ticket.
+                     Nothing is saved.
+  saveOrderDraft     saves exactly that draft, by its ticket.
+
+One ticket is one intended save. Its draft ID is chosen once, so repeating a save, at any time
+and in any order, can never make a second draft: FL keeps the row for that ID even after a
+person finishes or discards it. The only business write is POST /order-drafts as a NEW draft
+(version 0), so nothing a person typed can be overwritten or discarded from here.
 """
 
-import json
+import copy
+import secrets
+import time
 import uuid
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -20,25 +28,32 @@ from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 from . import identity
 from .adapter import ToolFailure, refuse_email
 
-NAME = "saveOrderDraft"
+PREPARE = "prepareOrderDraft"
+SAVE = "saveOrderDraft"
+NAMES = frozenset({PREPARE, SAVE})
 PATH = "/order-drafts"
 PLANT_TIME = ZoneInfo("America/New_York")
 MAX_DECIMALS = 4
+TICKET_TTL = 24 * 3600
+MAX_TICKETS = 500
 SOURCE_TAG = "Entered through the Claude connector."
-# Fixed namespace: the same details from the same person on the same day are one draft.
-NAMESPACE = uuid.UUID("6f0f3a52-0f0c-4c53-9f5b-6d6a4b8f7f11")
 
-DESCRIPTION = (
-    "Save an UNFINISHED customer order draft for the office to review. This does not create "
-    "a sales order, hold stock or ship anything. First find the customer with searchCustomers "
-    "and each product with searchProducts, and copy the exact id and name from those results. "
-    "Never guess a customer, product, quantity, unit, price, date or PO number: leave out what "
-    "the person did not say. Before calling, show the person the full draft and get a clear yes. "
-    "Afterwards say it is a draft (or, if already_saved is true, that the same draft was "
-    "already there and no second one was made), list what is still missing, and say it must be "
-    "reviewed in Office, New order, Needs details."
+PREPARE_DESCRIPTION = (
+    "Step 1 of 2. Check a customer order draft and get a ticket for it. Saves nothing. First find "
+    "the customer with searchCustomers and each product with searchProducts, and copy the exact id "
+    "and name from those results. Never guess a customer, product, quantity, unit, price, date or "
+    "PO number: leave out what the person did not say. Then show the person the returned draft, "
+    "what is missing, and any open drafts for the same customer, and ask whether to save it."
 )
-INPUT_SCHEMA = {
+SAVE_DESCRIPTION = (
+    "Step 2 of 2. Save the UNFINISHED draft that prepareOrderDraft returned, after the person "
+    "clearly said yes to it. This does not create a sales order, hold stock or ship anything. If "
+    "the answer is unclear or lost, call again with the SAME ticket: it can never make a second "
+    "draft. Prepare a new ticket only for a different order or a change. Afterwards say it is a "
+    "draft, what is still missing, and that a person must review it in Office, New order, Needs "
+    "details."
+)
+PREPARE_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
     "required": ["lines"],
@@ -100,8 +115,36 @@ INPUT_SCHEMA = {
 }
 
 
-def plant_now():
-    return datetime.now(PLANT_TIME)
+SAVE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["ticket"],
+    "properties": {
+        "ticket": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{16}$",
+            "description": "The ticket from prepareOrderDraft for the draft the person approved.",
+        }
+    },
+}
+
+
+@dataclass
+class Ticket:
+    email: str
+    draft_id: str
+    form: dict
+    arguments: dict
+    expires_at: float
+    receipt: dict | None = field(default=None)
+
+
+def validate(schema, arguments):
+    try:
+        Draft202012Validator(schema, format_checker=FormatChecker()).validate(arguments)
+    except ValidationError as exc:
+        path = ".".join(str(part) for part in exc.absolute_path) or "arguments"
+        raise ToolFailure("invalid_arguments", f"Invalid {path}: {exc.validator} constraint")
 
 
 def plain(number, what):
@@ -127,111 +170,167 @@ def _match(rows, record_id, name, what):
     return row
 
 
-async def save(reader, arguments):
-    try:
-        Draft202012Validator(INPUT_SCHEMA, format_checker=FormatChecker()).validate(arguments)
-    except ValidationError as exc:
-        path = ".".join(str(part) for part in exc.absolute_path) or "arguments"
-        raise ToolFailure("invalid_arguments", f"Invalid {path}: {exc.validator} constraint")
-    if arguments.get("no_po") and arguments.get("customer_po"):
-        raise ToolFailure("invalid_arguments", "Give a PO number or say there is none, not both")
+class OrderDrafts:
+    """Tickets live in this one process. After a restart people sign in and prepare again."""
 
-    refuse_email((arguments.get("customer") or {}).get("name"))
-    for line in arguments["lines"]:
-        refuse_email(line["product_name"])
+    def __init__(self, reader):
+        self.reader = reader
+        self.tickets: dict[str, Ticket] = {}
 
-    async def fl(method, path, **kwargs):
-        return await reader._request(method, path, headers=reader.caller_headers(), **kwargs)
+    async def call(self, name, arguments):
+        return await (self.prepare if name == PREPARE else self.save)(arguments)
 
-    customer = {"id": None, "label": ""}
-    if arguments.get("customer"):
-        wanted = arguments["customer"]
-        found = await fl("GET", "/customers/search", params={"q": wanted["name"]})
-        row = _match(found.get("results"), wanted["id"], wanted["name"], "customer")
-        customer = {"id": row["id"], "label": row["name"]}
+    async def _fl(self, method, path, **kwargs):
+        headers = self.reader.caller_headers()
+        return await self.reader._request(method, path, headers=headers, **kwargs)
 
-    products = {}
-    lines = []
-    for line in arguments["lines"]:
-        key = (line["product_id"], line["product_name"])
-        if key not in products:
-            found = await fl("GET", "/products/search", params={"q": key[1], "limit": 100})
-            products[key] = _match(found.get("products"), key[0], key[1], "product")
-            if products[key].get("active") is False:
+    async def _named(self, arguments):
+        """FL's own record for every name, or a refusal. Returns (customer, products)."""
+        customer = {"id": None, "label": ""}
+        if arguments.get("customer"):
+            wanted = arguments["customer"]
+            found = await self._fl("GET", "/customers/search", params={"q": wanted["name"]})
+            row = _match(found.get("results"), wanted["id"], wanted["name"], "customer")
+            customer = {"id": row["id"], "label": row["name"]}
+        products = {}
+        for line in arguments["lines"]:
+            key = (line["product_id"], line["product_name"])
+            if key in products:
+                continue
+            found = await self._fl("GET", "/products/search", params={"q": key[1], "limit": 100})
+            row = _match(found.get("products"), key[0], key[1], "product")
+            if row.get("active") is False:
                 raise ToolFailure(
                     "inactive_product", "Nothing was saved. That product is archived in FL."
                 )
-        lines.append(
+            products[key] = {"id": row["id"], "label": row["name"]}
+        return customer, products
+
+    async def _open_for(self, customer):
+        """Unfinished drafts already waiting for this customer, so a person can spot a repeat."""
+        if not customer["id"]:
+            return []
+        rows = (await self._fl("GET", PATH))["drafts"]
+        return [
             {
-                "product": {"id": products[key]["id"], "label": products[key]["name"]},
-                "quantity": plain(line["quantity"], "A quantity"),
-                "unit": line["unit"],
-                "unit_price": plain(line["unit_price"], "A price") if "unit_price" in line else "",
+                "reference": "#" + row["id"][:8],
+                "saved_by": row["saved_name"],
+                "saved_at": row["saved_at"],
             }
-        )
+            for row in rows
+            if row["customer"] == customer["label"]
+        ]
 
-    now = plant_now()
-    note = arguments.get("source_note", "").strip()
-    form = {
-        "customer": customer,
-        "customer_po": arguments.get("customer_po", "").strip(),
-        "no_po": arguments.get("no_po", False),
-        "requested_ship_date": arguments.get("requested_ship_date", ""),
-        "order_date": now.date().isoformat(),
-        "notes": arguments.get("notes", ""),
-        "source_note": f"{note} {SOURCE_TAG}".strip(),
-        "lines": lines,
-    }
-    # A repeat after a lost answer gets the same ID, and FL replays the first save.
-    who = identity.current_identity().email
-
-    def draft_id_for(details):
-        return str(uuid.uuid5(NAMESPACE, json.dumps([who, details], sort_keys=True)))
-
-    # The ID covers one day, so the same order tomorrow is a new order. In the first hour of a
-    # day, a repeat of a save made just before midnight must still find that save.
-    if now.hour == 0:
-        before = form | {"order_date": (now.date() - timedelta(days=1)).isoformat()}
-        try:
-            earlier = await fl("GET", f"{PATH}/{draft_id_for(before)}")
-        except ToolFailure as exc:
-            if exc.payload.get("status") != 409:  # 409: FL has no such unfinished draft
-                raise
-        else:
-            # The ID comes from the details themselves, and FL raises the version on any change.
-            if earlier["version"] != 1:
-                raise ToolFailure(
-                    "already_changed",
-                    "Nothing new was saved. This draft was saved just before midnight and a "
-                    "person has changed it since. Open it in Needs details.",
-                )
-            return receipt(earlier, already_saved=True)
-
-    draft_id = draft_id_for(form)
-    try:
-        saved = await fl("POST", PATH, json={"id": draft_id, "version": 0, "form": form})
-    except ToolFailure as exc:
-        if exc.payload["error"] in {"timeout", "unavailable", "upstream_failure"}:
-            exc.payload["message"] = (
-                "Factory Ledger did not confirm the draft. It may or may not be saved. Calling "
-                "again with exactly the same details is safe and will not make a second draft."
+    async def prepare(self, arguments):
+        validate(PREPARE_SCHEMA, arguments)
+        if arguments.get("no_po") and arguments.get("customer_po"):
+            raise ToolFailure(
+                "invalid_arguments", "Give a PO number or say there is none, not both"
             )
-        raise
-    age = datetime.now(UTC) - datetime.fromisoformat(saved["saved_at"])
-    return receipt(saved, already_saved=age > timedelta(seconds=30))
+        refuse_email((arguments.get("customer") or {}).get("name"))
+        for line in arguments["lines"]:
+            refuse_email(line["product_name"])
+        numbers = [
+            (
+                plain(line["quantity"], "A quantity"),
+                plain(line["unit_price"], "A price") if "unit_price" in line else "",
+            )
+            for line in arguments["lines"]
+        ]
+        customer, products = await self._named(arguments)
+        note = arguments.get("source_note", "").strip()
+        form = {
+            "customer": customer,
+            "customer_po": arguments.get("customer_po", "").strip(),
+            "no_po": arguments.get("no_po", False),
+            "requested_ship_date": arguments.get("requested_ship_date", ""),
+            "order_date": datetime.now(PLANT_TIME).date().isoformat(),
+            "notes": arguments.get("notes", ""),
+            "source_note": f"{note} {SOURCE_TAG}".strip(),
+            "lines": [
+                {
+                    "product": products[(line["product_id"], line["product_name"])],
+                    "quantity": quantity,
+                    "unit": line["unit"],
+                    "unit_price": price,
+                }
+                for line, (quantity, price) in zip(arguments["lines"], numbers, strict=True)
+            ],
+        }
+        waiting = await self._open_for(customer)
+        now = time.time()
+        self.tickets = {k: t for k, t in self.tickets.items() if t.expires_at > now}
+        while len(self.tickets) >= MAX_TICKETS:
+            del self.tickets[next(iter(self.tickets))]
+        ticket = secrets.token_urlsafe(12)
+        self.tickets[ticket] = Ticket(
+            email=identity.current_identity().email,
+            draft_id=str(uuid.uuid4()),
+            form=form,
+            arguments=copy.deepcopy(arguments),
+            expires_at=now + TICKET_TTL,
+        )
+        return {
+            "saved": False,
+            "ticket": ticket,
+            "draft": form,
+            "not_given": [
+                what
+                for what, given in [
+                    ("customer", customer["id"]),
+                    ("ship date", form["requested_ship_date"]),
+                    ("PO number", form["customer_po"] or form["no_po"]),
+                    ("price", all(price for _, price in numbers)),
+                ]
+                if not given
+            ],
+            "open_drafts_for_this_customer": waiting,
+            "next_step": "Show this to the person. Save only after a clear yes.",
+        }
 
-
-def receipt(saved, *, already_saved):
-    return {
-        "saved_as": "draft",
-        # True: this exact draft was already there, so nothing new was made. If the person
-        # really wants a second identical order, it is entered in Factory Ledger.
-        "already_saved": already_saved,
-        "sales_order_created": False,
-        "draft_id": saved["id"],
-        "reference": "#" + saved["id"][:8],
-        "saved_by": saved["saved_name"],
-        "still_missing": saved["missing"],
-        "saved_details": saved["form"],
-        "next_step": "A person reviews it in Factory Ledger: Office, New order, Needs details.",
-    }
+    async def save(self, arguments):
+        validate(SAVE_SCHEMA, arguments)
+        ticket = self.tickets.get(arguments["ticket"])
+        if (
+            ticket is None
+            or ticket.expires_at <= time.time()
+            or ticket.email != identity.current_identity().email
+        ):
+            raise ToolFailure(
+                "unknown_ticket",
+                "This ticket is not known or is over a day old. If an earlier save was unclear, "
+                "check Needs details first. Otherwise prepare the draft again and ask again.",
+            )
+        if ticket.receipt is None:
+            # The yes can come hours later: a renamed or archived record stops the save.
+            await self._named(ticket.arguments)
+        body = {"id": ticket.draft_id, "version": 0, "form": ticket.form}
+        try:
+            saved = await self._fl("POST", PATH, json=body)
+        except ToolFailure as exc:
+            if exc.payload["error"] in {"timeout", "unavailable", "upstream_failure"}:
+                exc.payload["message"] = (
+                    "Factory Ledger did not confirm the draft. It may or may not be saved. Call "
+                    "again with the same ticket: that can never make a second draft."
+                )
+            elif exc.payload.get("status") == 409:
+                # The ID was made for this ticket alone, so FL already holds its draft.
+                raise ToolFailure(
+                    "already_handled",
+                    "This draft was saved earlier, and a person has changed, finished or "
+                    "discarded it since. Nothing new was saved.",
+                    409,
+                ) from None
+            raise
+        repeat = ticket.receipt is not None
+        ticket.receipt = {
+            "saved_as": "draft",
+            "sales_order_created": False,
+            "draft_id": saved["id"],
+            "reference": "#" + saved["id"][:8],
+            "saved_by": saved["saved_name"],
+            "still_missing": saved["missing"],
+            "saved_details": saved["form"],
+            "next_step": "A person reviews it in Factory Ledger: Office, New order, Needs details.",
+        }
+        return ticket.receipt | {"already_confirmed_before": repeat}

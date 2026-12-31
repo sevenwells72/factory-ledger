@@ -1,11 +1,15 @@
 """Each problem Codex found in pull request 519, as it was described there."""
 
-from datetime import datetime
+import asyncio
 
+import httpx
 import pytest
 
 from factory_ledger_mcp import drafts
+from factory_ledger_mcp.adapter import ToolFailure
 from factory_ledger_mcp.auth import CLAUDE_CALLBACK, Authenticator
+from factory_ledger_mcp.identity import Identity, identity_scope
+from factory_ledger_mcp.server import create_app
 
 from .test_auth import (
     ADMIN,
@@ -16,7 +20,31 @@ from .test_auth import (
     google_settings,
     start_sign_in,
 )
-from .test_drafts import LINE, ORDER, google_app, office, save, signed_in, tools  # noqa: F401
+from .test_drafts import (  # noqa: F401
+    CUSTOMER,
+    LINE,
+    ORDER,
+    google_app,
+    office,
+    prepare,
+    save,
+    signed_in,
+    tool,
+    tools,
+)
+from .test_m0 import whoami_handler
+
+
+def fl_with_drafts(request):
+    """A stand-in FL that knows the synthetic names and has no drafts waiting."""
+    answers = {
+        "/customers/search": {"results": [CUSTOMER]},
+        "/products/search": {"products": [{"id": 2, "name": "MCP Test Batch"}]},
+        "/order-drafts": {"drafts": []},
+    }
+    if request.url.path in answers and request.method == "GET":
+        return httpx.Response(200, json=answers[request.url.path])
+    return whoami_handler([])(request)
 
 
 async def limited_client(client, scope):
@@ -45,34 +73,57 @@ async def test_1_a_client_registered_to_read_never_gets_drafts(requested):
         assert (await save(client, ORDER))["structuredContent"]["error"] == "write_blocked"
 
 
-def at(monkeypatch, text):
-    moment = datetime.fromisoformat(text).replace(tzinfo=drafts.PLANT_TIME)
-    monkeypatch.setattr(drafts, "plant_now", lambda: moment)
+async def ticket_for(client, order=ORDER):
+    return {"ticket": (await prepare(client, order))["structuredContent"]["data"]["ticket"]}
 
 
-async def test_2_a_repeat_across_midnight_is_still_one_draft(office, monkeypatch):  # noqa: F811
+async def test_2_two_saves_at_once_make_one_draft(office):  # noqa: F811
     async with office() as (client, db):
-        at(monkeypatch, "2026-12-30T23:59:59")
-        first = (await save(client, ORDER))["structuredContent"]["data"]
-        assert first["already_saved"] is False
-        at(monkeypatch, "2026-12-31T00:00:01")
-        again = (await save(client, ORDER))["structuredContent"]["data"]
-        assert again["draft_id"] == first["draft_id"] and again["already_saved"] is True
+        ticket = await ticket_for(client)
+        results = await asyncio.gather(*(tool(client, drafts.SAVE, ticket) for _ in range(4)))
+        ids = {r["structuredContent"]["data"]["draft_id"] for r in results}
+        assert len(ids) == 1
         assert db.sql("SELECT count(*) FROM customer_order_drafts") == "1"
-        # The next day's identical order is a new order, not a repeat.
-        at(monkeypatch, "2026-12-31T09:00:00")
-        later = (await save(client, ORDER))["structuredContent"]["data"]
-        assert later["draft_id"] != first["draft_id"]
 
 
-async def test_2_after_midnight_a_changed_draft_is_not_copied(office, monkeypatch):  # noqa: F811
+async def test_2_a_new_order_with_the_same_details_is_not_swallowed(office):  # noqa: F811
     async with office() as (client, db):
-        at(monkeypatch, "2026-12-30T23:59:59")
-        await save(client, ORDER)
-        db.sql("UPDATE customer_order_drafts SET version=2")
-        at(monkeypatch, "2026-12-31T00:00:01")
-        assert (await save(client, ORDER))["structuredContent"]["error"] == "already_changed"
-        assert db.sql("SELECT count(*) FROM customer_order_drafts") == "1"
+        for _ in range(2):
+            assert not (await save(client, ORDER))["isError"]
+        assert db.sql("SELECT count(*) FROM customer_order_drafts") == "2"
+
+
+async def test_a_ticket_is_only_for_its_own_person_and_only_for_a_day(monkeypatch):
+    async with google_app([], fl_with_drafts) as (client, _):
+        await signed_in(client, ADMIN)
+        monkeypatch.setattr(drafts, "TICKET_TTL", -1)  # over a day ago, as far as it knows
+        ticket = await ticket_for(client)
+        expired = await tool(client, drafts.SAVE, ticket)
+        assert expired["structuredContent"]["error"] == "unknown_ticket"
+    store = drafts.OrderDrafts(None)
+    store.tickets["A" * 16] = drafts.Ticket("other@example.invalid", "", {}, {}, 9e12)
+    me = Identity(ADMIN, "admin_office_floor", "synthetic")
+    with identity_scope(me), pytest.raises(ToolFailure) as refused:
+        await store.save({"ticket": "A" * 16})
+    assert refused.value.payload["error"] == "unknown_ticket"
+
+
+async def test_a_name_changed_before_the_yes_stops_the_save(office):  # noqa: F811
+    async with office() as (client, db):
+        ticket = await ticket_for(client)
+        db.sql("UPDATE products SET name='Something else' WHERE id=2")
+        result = await tool(client, drafts.SAVE, ticket)
+        assert result["structuredContent"]["error"] == "name_mismatch"
+        assert db.sql("SELECT count(*) FROM customer_order_drafts") == "0"
+
+
+async def test_step_two_accepts_nothing_but_the_ticket(office):  # noqa: F811
+    async with office() as (client, db):
+        ticket = await ticket_for(client)
+        for change in ({"version": 2}, {"form": {}}, {"draft_id": "x"}):
+            result = await tool(client, drafts.SAVE, ticket | change)
+            assert result["structuredContent"]["error"] == "invalid_arguments"
+        assert db.sql("SELECT count(*) FROM customer_order_drafts") == "0"
 
 
 @pytest.mark.parametrize("name", ["mcp test customer", "MCP  Test Customer", " MCP Test Customer"])
@@ -123,7 +174,13 @@ async def test_6_chatgpt_only_with_its_one_exact_address(pinned, accepted):
 
 
 @pytest.mark.parametrize(
-    "url", ["https://Mcp.example.invalid", "https://mcp.example.invalid:443", "HTTPS://mcp.invalid"]
+    "url",
+    [
+        "https://Mcp.example.invalid",
+        "https://mcp.example.invalid:443",
+        "HTTPS://mcp.invalid",
+        "https://mücp.invalid",
+    ],
 )
 def test_7_the_public_address_must_be_in_its_one_normal_form(url):
     with pytest.raises(ValueError, match="MCP_PUBLIC_URL"):
@@ -148,6 +205,31 @@ async def test_8_an_email_never_goes_into_a_lookup_address():
             "error"
         ] == "invalid_arguments"
         assert len(calls) == before
+
+
+async def test_6_switching_chatgpt_off_ends_its_old_registrations():
+    from mcp.shared.auth import OAuthClientInformationFull
+
+    async with Authenticator(google_settings()) as on:
+        info = OAuthClientInformationFull(
+            redirect_uris=[REDIRECT_URI], token_endpoint_auth_method="none"
+        )
+        await on.provider.register_client(info)
+        assert await on.provider.get_client(info.client_id)
+    async with Authenticator(google_settings(chatgpt_callback="")) as off:
+        assert await off.provider.get_client(info.client_id) is None
+
+
+async def test_a_locked_service_starts_and_refuses_even_when_fl_is_down():
+    app = create_app(
+        google_settings(auth_mode="locked"),
+        backend_transport=httpx.MockTransport(lambda request: httpx.Response(503)),
+    )
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url=PUBLIC_URL) as client:
+            assert (await client.get("/health")).json()["auth"] == "locked"
+            assert (await client.post("/mcp", json={})).status_code == 401
 
 
 async def test_refusals_and_success_use_the_same_address():

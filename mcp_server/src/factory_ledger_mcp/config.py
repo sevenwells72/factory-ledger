@@ -127,8 +127,9 @@ class Settings:
         # Clients compare this address character by character, so only one spelling is allowed.
         default_port = {"https": 443, "http": 80}[url.scheme]
         port = f":{url.port}" if url.port and url.port != default_port else ""
-        if self.public_url != f"{url.scheme}://{url.hostname}{port}":
-            raise ValueError("MCP_PUBLIC_URL must be lowercase, without a default port")
+        normal = f"{url.scheme}://{url.hostname}{port}"
+        if self.public_url != normal or not normal.isascii():
+            raise ValueError("MCP_PUBLIC_URL must be plain lowercase, without a default port")
         if self.chatgpt_callback and not re.fullmatch(
             r"https://chatgpt\.com/(connector/oauth/[A-Za-z0-9_-]+|connector_platform_oauth_redirect)",
             self.chatgpt_callback,
