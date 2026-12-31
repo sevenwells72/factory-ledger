@@ -16,8 +16,9 @@ before(async()=>{
 after(async()=>{await browser?.close();await server?.close();});
 
 const warning={en:'You have unsaved changes. Leave without saving?',es:'Tienes cambios sin guardar. ¿Salir sin guardar?'};
-async function visit(t,url,{person='Michael',lang='en',phone=false}={}){
-  const context=await browser.newContext({viewport:phone?{width:390,height:844}:{width:1440,height:940},hasTouch:phone});
+async function visit(t,url,{person='Michael',lang='en',phone=false,tablet=false}={}){
+  const viewport=phone?{width:390,height:844}:tablet?{width:820,height:1180}:{width:1440,height:940};
+  const context=await browser.newContext({viewport,hasTouch:phone||tablet});
   const errors=[],dialogs=[],state={low:true,fail:false,accept:false};
   t.after(async()=>{await context.close();assert.deepEqual(errors,[]);assert.deepEqual(dialogs,[]);});
   await context.route('**/*',route=>route.request().url().startsWith(server.origin+'/')?route.continue():route.abort());

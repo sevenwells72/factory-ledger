@@ -152,7 +152,7 @@ test('Pallets page: nothing while 133 is off, for an order that is not open, or 
   luz.find('papersBill').onclick(); assert.equal(luz.find('billCarrier').maxLength, 80); assert.ok(luz.find('billPrint'));
   const nobody = await run([page({ can_print_papers: false })]);
   assert.ok(nobody.find('slipPrint')); assert.equal(nobody.find('papersBill'), undefined); assert.equal(nobody.find('bill'), undefined);
-  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=15/);
+  assert.doesNotMatch(read('pallets.js'), /innerHTML|prompt\(/); assert.match(read('pallets.html'), /pallets\.js\?v=16/);
 });
 
 test('Ship ticket: a draft blocked by changed papers has "Check again", which prepares the same entry once more', () => {
@@ -195,7 +195,7 @@ test('Pallets page: a slip that opened without its print record says so, from FL
   // ui.request carries the header on the file it hands back; every other caller gets the file as before.
   assert.match(read('ledger-ui.js'), /binary&&response\.ok\?response\.blob\(\)\.then\(file=>\{try\{file\.paperRecorded=response\.headers\.get\('X-FL-Paper-Recorded'\);\}catch\(error\)\{[^}]*\}return file;\}\):response\.json\(\)/);
   assert.match(read('pallets.js'), /if\(file\?\.paperRecorded==='no'\)ui\.notice\(/);
-  assert.match(read('pallets.html'), /ledger-ui\.js\?v=51"/); assert.match(read('pallets.html'), /pallets\.js\?v=15"/);
+  assert.match(read('pallets.html'), /ledger-ui\.js\?v=51"/); assert.match(read('pallets.html'), /pallets\.js\?v=16"/);
 });
 
 // ---- Order page ----

@@ -15,10 +15,13 @@
   const noBill=()=>({open:false,carrier:'',key:null,busy:false});let bill=noBill(),slipBusy=false;
   const content=document.getElementById('content');
   // The controls are replaced on every redraw. Compare the in-memory draft
-  // with its original defaults, and track each note and reason independently.
-  let initialDraft;
+  // with its original defaults, and track notes, removal reasons and the carrier independently.
+  // Only a successful redraw can tell us the short note no longer applies.
+  // A failed Refresh also empties the page, but leaves the draft unresolved.
+  let initialDraft,showingShortNote=false;
   window.FLLayout?.work?.watch(content,()=>{
-    if(short.note||asIs.note||removing?.reason)return true;
+    if(showingShortNote&&short.note)return true;
+    if(asIs.note||removing?.reason||bill.carrier)return true;
     return !!draft&&['pallet','product','date','noDate','quantity'].some(key=>draft[key]!==initialDraft[key]);
   });
   const orderId=(()=>{try{return Number(new URLSearchParams(window.location.search).get('order'))||null;}catch(e){return null;}})();
@@ -73,6 +76,7 @@
     if(!data.products.length)line(box,'Nothing is left to ship on this order.','No queda nada por enviar en este pedido.');}
 
   function goingShort(){
+    showingShortNote=false;
     if(data.status!=='short')return;
     const box=ui.el('section',undefined,content);box.className='notice-item '+(data.short_confirmed?'read':'unread');box.dataset.short='';
     const c=data.short_confirmed;
@@ -80,6 +84,7 @@
     ui.el('h2',ui.t('Is this order going out short?','¿Este pedido sale incompleto?'),box);
     line(box,'If a pallet is missing or a count is wrong, fix the entry below. If the order really leaves like this, confirm it.','Si falta una tarima o una cantidad está mal, corrige el registro abajo. Si el pedido de verdad sale así, confírmalo.');
     if(!data.can_write)return;
+    showingShortNote=true;
     const note=field(box,'Note (optional)','Nota (opcional)');note.maxLength=500;note.value=short.note;note.dataset.shortNote='';note.oninput=()=>{short.note=note.value;short.key=null;};
     const actions=ui.el('div',undefined,box);actions.className='notice-actions';
     const b=button(actions,'Confirm: going out short','Confirmar: sale incompleto',true);b.dataset.confirmShort='';

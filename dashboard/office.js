@@ -151,10 +151,8 @@
       // The one-time handoff is now the only copy of the person's corrections.
       // This selector belongs to this review only. Cancel or changing actions
       // removes it, even though the shared ticket host stays on the page.
-      if(work){
-        work.mark(selector);
-        selector.dataset.guardLanguage='';
-      }
+      // ES/EN relabels this review in place. Only leaving it discards corrections.
+      work?.mark(selector);
       const request=logic.build(action,saved.payload);
       const edit=()=>{
         try{
@@ -482,6 +480,11 @@
     const change=picker(panel,'original','Change the original (if the suggestion is wrong or missing)','Cambiar el original (si la sugerencia es incorrecta o falta)','order',selected=>chooseOriginal(selected));
     const reason=ui.el('p',ui.t('Reason: Duplicate','Motivo: Duplicado'),panel);reason.dataset.reason='duplicate';
     const noteLabel=ui.el('label',ui.t('Note','Nota'),panel),note=ui.el('textarea',undefined,noteLabel);note.name='note';note.oninput=()=>{noteEdited=true;};
+    // Clearing all three fields discards a refused cancellation.
+    // A refusal alone must never release the note or an outstanding ticket.
+    if(work)panel.oninput=()=>{
+      if(!busy&&!pending&&!duplicate.input.value&&!change.input.value&&!note.value)work.saved(panel);
+    };
     const problems=ui.el('div',undefined,panel);problems.dataset.duplicateProblems='';
     const confirm=ui.el('button',ui.t('Confirm','Confirmar'),panel);confirm.type='button';confirm.className='primary';confirm.dataset.duplicateConfirm='';
     const outcome=ui.el('div',undefined,panel);outcome.dataset.duplicateResult='';outcome.setAttribute('role','status');

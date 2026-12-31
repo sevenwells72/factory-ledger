@@ -76,7 +76,7 @@
     const dialog=event.target.closest('.panel-overlay');
     // A tap outside a modal lands on its backdrop, not the menu behind it.
     const closing=dialog&&(event.target===dialog||event.target.closest('.btn-close,[id$="-cancel-btn"]'));
-    // Only the one-time Office review and finished PO changes opt in.
+    // The finished purchase order editor would be rebuilt on a language change.
     // Stop the click before Ledger changes the language on this device.
     const translating=event.target.closest('#language')&&doc.querySelector('[data-guard-language]');
     const leaving=event.target.closest('.fl-person-change,#layout-language,[data-office-start]')||
