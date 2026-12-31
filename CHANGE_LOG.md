@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-31 10:34 — Factory Ledger connector for Claude: lookups and order drafts (not deployed)
+- **File(s) changed:** `mcp_server/`, `docs/claude-connector.md`, `docs/ARCHITECTURE-MAP.md`
+- **What changed:** Ported the October read-only connector (17 lookups) to a branch from current main. Added Claude's sign-in address, a saveOrderDraft action (off by default, new drafts only, names checked against FL), a production setting locked to the live address, a test-copy setup script and a guide. main.py, the dashboard and the database are unchanged.
+- **Why:** Michael asked on 2026-12-31 to build the connector, including draft orders, on a separate branch with nothing going live.
+
+---
+
 ## 2026-12-30 22:13 — Enable the new dashboard layout for everyone (#517)
 - **File(s) changed:** `dashboard/layout-default.js`, `dashboard/layout.js`, `dashboard/layout.css`, `dashboard/*.html`, `tests/test_layout_work_browser.js`, `tests/test_update_notice.js`, `tests/layout-cases/`, `tests/visual/`, `docs/ARCHITECTURE-MAP.md`, `docs/process/WORK-QUEUE.md`
 - **What changed:** Made the shared menu the default on ordinary addresses. Respected language choices when a device cannot save them. Kept the phone toolbar inside the screen with wide fonts and while the calendar loads. Updated script and stylesheet versions and tested normal addresses, rollback, phone widths and classic views.
