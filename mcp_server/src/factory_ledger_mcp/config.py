@@ -19,6 +19,7 @@ presence in the environment is refused so a stale value can never be picked up.
 """
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
@@ -66,6 +67,8 @@ class Settings:
     token_secret: str = field(default="", repr=False)
     allowed_users: Mapping[str, AllowedUser] = field(default_factory=dict, repr=False)
     dev_email: str = ""
+    # ChatGPT is off unless its one exact callback for this connection is given.
+    chatgpt_callback: str = ""
     access_token_ttl: int = 3600
     refresh_token_ttl: int = 30 * 24 * 3600
 
@@ -121,6 +124,16 @@ class Settings:
         if not url.hostname:
             raise ValueError("MCP_PUBLIC_URL must include a host")
         _reject_url_extras(url, "MCP_PUBLIC_URL")
+        # Clients compare this address character by character, so only one spelling is allowed.
+        default_port = {"https": 443, "http": 80}[url.scheme]
+        port = f":{url.port}" if url.port and url.port != default_port else ""
+        if self.public_url != f"{url.scheme}://{url.hostname}{port}":
+            raise ValueError("MCP_PUBLIC_URL must be lowercase, without a default port")
+        if self.chatgpt_callback and not re.fullmatch(
+            r"https://chatgpt\.com/(connector/oauth/[A-Za-z0-9_-]+|connector_platform_oauth_redirect)",
+            self.chatgpt_callback,
+        ):
+            raise ValueError("MCP_CHATGPT_CALLBACK must be ChatGPT's exact callback URL")
         if not self.google_client_id.strip() or not self.google_client_secret.strip():
             raise ValueError("MCP_GOOGLE_CLIENT_ID and MCP_GOOGLE_CLIENT_SECRET are required")
         if len(self.token_secret) < MIN_TOKEN_SECRET_LENGTH:
@@ -194,6 +207,7 @@ class Settings:
             token_secret=env.get("MCP_TOKEN_SECRET", ""),
             allowed_users=parse_allowlist(env.get("MCP_ALLOWED_USERS"), env),
             dev_email=env.get("MCP_DEV_EMAIL", ""),
+            chatgpt_callback=env.get("MCP_CHATGPT_CALLBACK", "").strip(),
             access_token_ttl=int(env.get("MCP_ACCESS_TOKEN_TTL", "3600")),
             refresh_token_ttl=int(env.get("MCP_REFRESH_TOKEN_TTL", str(30 * 24 * 3600))),
         )

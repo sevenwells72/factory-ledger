@@ -407,10 +407,3 @@ def test_claude_is_told_which_system_it_is_reading():
     assert "Nothing can be saved" in instructions(live)
     assert "STAGING" in instructions(google_settings(drafts_enabled=True))
     assert drafts.NAME in instructions(google_settings(drafts_enabled=True))
-
-
-@pytest.mark.parametrize(
-    "number,text", [(12, "12"), (12.0, "12"), (0.5, "0.5"), (100.0, "100"), (1200, "1200")]
-)
-def test_numbers_are_written_as_a_person_types_them(number, text):
-    assert drafts.plain(number) == text

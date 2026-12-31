@@ -1,7 +1,7 @@
 # Factory Ledger connector (MCP)
 
 A separate Python service. It turns 17 lookups, and optionally one "save an order draft"
-action, into calls to Factory Ledger's existing HTTP endpoints for Claude and ChatGPT. FL
+action, into calls to Factory Ledger's existing HTTP endpoints for Claude. FL
 supplies the results and business rules. The service has no database credentials.
 
 Setup, status and go-live conditions: [docs/claude-connector.md](../docs/claude-connector.md).
@@ -37,7 +37,8 @@ The service is the client's authorization server; Google is its identity provide
 OAuth authorization code + PKCE S256, dynamic client registration, issuer/resource discovery,
 refresh rotation and revocation. Google ID tokens are checked for signature, issuer, audience,
 expiry, nonce and verified email. Registration accepts only Claude's exact callback
-(`https://claude.ai/api/mcp/auth_callback`) and ChatGPT's documented callback paths. The Google
+(`https://claude.ai/api/mcp/auth_callback`). ChatGPT is off unless `MCP_CHATGPT_CALLBACK` holds the
+one exact callback of that connection. The Google
 callback is `/oauth/google/callback`.
 
 Run **one process / one replica**. Login and replay/revocation state is bounded

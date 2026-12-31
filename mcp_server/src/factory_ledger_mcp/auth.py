@@ -165,6 +165,7 @@ class PendingLogin:
     code_verifier: str
     nonce: str
     expires_at: float
+    scopes: list[str]
 
 
 @dataclass(frozen=True)
@@ -221,7 +222,7 @@ class GoogleOAuthProvider:
     async def aclose(self) -> None:
         await self.http.aclose()
 
-    # ----- clients: signed registrations, restricted to Claude and ChatGPT callbacks -----
+    # ----- clients: signed registrations, restricted to the exact callbacks we know -----
 
     def _client_secret_for(self, client_id: str) -> str:
         key = hashlib.sha256(("client-secret:" + self.settings.token_secret).encode()).digest()
@@ -239,35 +240,20 @@ class GoogleOAuthProvider:
             except (KeyError, ValidationError):
                 return None
             client.client_id = client_id
-            client.scope = " ".join(all_scopes(self.settings.drafts_enabled))
             if client.token_endpoint_auth_method != "none":
                 client.client_secret = self._client_secret_for(client_id)
             return client
         return None
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
-        # Claude and ChatGPT only. Never redirect credentials to an arbitrary DCR
-        # client, and never fetch a user-supplied metadata URL.
+        # Claude's one callback, plus one exact ChatGPT callback if it was configured. Never
+        # redirect credentials anywhere else, and never fetch a user-supplied metadata URL.
+        allowed = {CLAUDE_CALLBACK, self.settings.chatgpt_callback} - {""}
         for uri in client_info.redirect_uris or []:
-            if str(uri) == CLAUDE_CALLBACK:
-                continue
-            parts = urlsplit(str(uri))
-            callback = parts.path.removeprefix("/connector/oauth/")
-            supported = parts.path == "/connector_platform_oauth_redirect" or (
-                parts.path.startswith("/connector/oauth/")
-                and callback
-                and all(c.isascii() and (c.isalnum() or c in "-_") for c in callback)
-            )
-            if (
-                parts.scheme != "https"
-                or parts.netloc != "chatgpt.com"
-                or parts.query
-                or parts.fragment
-                or not supported
-            ):
+            if str(uri) not in allowed:
                 raise RegistrationError(
                     "invalid_redirect_uri",
-                    "Only Claude and ChatGPT connector callback URLs are accepted",
+                    "This return address is not one this service accepts",
                 )
         method = client_info.token_endpoint_auth_method or "client_secret_post"
         if method not in TOKEN_AUTH_METHODS:
@@ -309,6 +295,8 @@ class GoogleOAuthProvider:
             code_verifier=code_verifier,
             nonce=nonce,
             expires_at=now + PENDING_LOGIN_TTL,
+            # No scope asked for means everything this client registered for, never more.
+            scopes=params.scopes or (client.scope or "").split(),
         )
         query = {
             "client_id": self.settings.google_client_id,
@@ -373,7 +361,7 @@ class GoogleOAuthProvider:
                 "ru": str(pending.params.redirect_uri),
                 "rx": pending.params.redirect_uri_provided_explicitly,
                 "cc": pending.params.code_challenge,
-                "scp": pending.params.scopes,
+                "scp": pending.scopes,
                 "res": pending.params.resource,
             },
             ttl=AUTH_CODE_TTL,
@@ -546,8 +534,8 @@ class GoogleOAuthProvider:
         self, client_id: str, user: AllowedUser, requested: list[str], resource: str | None
     ) -> OAuthToken:
         granted = scopes_for(user.identity(), self.settings.drafts_enabled)
-        scopes = [s for s in requested if s in granted] if requested else granted
-        if requested and not scopes:
+        scopes = [s for s in requested or [] if s in granted]
+        if not scopes:
             raise TokenError("invalid_scope", "requested scopes are not granted to this user")
         claims = {
             "sub": user.email,
@@ -583,7 +571,7 @@ class GoogleOAuthProvider:
             return BearerResult("forbidden")
         identity = user.identity()
         granted = scopes_for(identity, self.settings.drafts_enabled)
-        scopes = [s for s in body.get("scp") or granted if s in granted]
+        scopes = [s for s in body.get("scp") or [] if s in granted]
         access = SignedAccessToken(
             token=token or "",
             client_id=body.get("cid", ""),
@@ -796,7 +784,7 @@ def _limited(handler):
 
 
 class IssuerMetadata(OAuthMetadata):
-    """RFC 9207 issuer identification, including ChatGPT's stable callback support."""
+    """RFC 9207 issuer identification."""
 
     authorization_response_iss_parameter_supported: bool = True
 

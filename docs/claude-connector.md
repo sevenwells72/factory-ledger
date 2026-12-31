@@ -18,9 +18,11 @@ stock entry was created.
 | Cannot | create, change, cancel or ship an order; hold stock; receive, make, pack, adjust or void; change or discard a draft |
 
 - A draft must be opened, reviewed and turned into an order by a person. A draft holds no stock.
-- The customer and every product are checked against Factory Ledger by ID **and** exact name. If they disagree, nothing is saved.
+- Every product, and the customer when one is given, is checked against Factory Ledger by ID **and** exact name. If they disagree, nothing is saved.
+- An order can be saved with the customer blank, as on the existing screen. It is then listed as missing. That is deliberate: a blank is safer than a guess. A line without a product is not accepted.
 - Anything the person did not say stays blank and is listed as missing.
-- Repeating the same save does not make a second draft. A draft a person has changed is never overwritten.
+- Repeating the same save on the same day does not make a second draft, also across midnight, and the answer says it was already there. A second, truly identical order on the same day is entered in Factory Ledger itself. A draft a person has changed is never overwritten.
+- Numbers with more than 4 decimal places are refused, never rounded. Looking someone up by email address is refused, because lookups are kept in the server log.
 - Drafts are off unless `MCP_DRAFTS_ENABLED=true`, and Arturo's floor role cannot save them.
 - Claude is told to show the draft and get a yes first, and the action is marked as one that saves something. Whether Claude asks each time also depends on the person's own Claude settings. The protection that does not depend on Claude is that only a draft can be saved.
 

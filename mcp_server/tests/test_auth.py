@@ -104,6 +104,7 @@ def google_settings(**overrides):
         google_client_secret=GOOGLE_CLIENT_SECRET,
         token_secret=TOKEN_SECRET,
         allowed_users=allowlist(),
+        chatgpt_callback=REDIRECT_URI,
     )
     values.update(overrides)
     return Settings(**values)

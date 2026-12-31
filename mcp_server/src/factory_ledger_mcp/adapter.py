@@ -53,6 +53,12 @@ class ToolFailure(Exception):
         super().__init__(message)
 
 
+def refuse_email(value):
+    """Lookups travel in web addresses, which FL's access log keeps. FL finds nothing by email."""
+    if isinstance(value, str) and "@" in value:
+        raise ToolFailure("invalid_arguments", "Look up by name or number, not by email address")
+
+
 class LedgerReader:
     def __init__(self, client: httpx.AsyncClient):
         self.client = client
@@ -86,6 +92,8 @@ class LedgerReader:
             # Do not echo arbitrary arguments or credentials in validation errors.
             path = ".".join(str(part) for part in exc.absolute_path) or "arguments"
             raise ToolFailure("invalid_arguments", f"Invalid {path}: {exc.validator} constraint")
+        for parameter in spec["path_parameters"] + spec["query_parameters"]:
+            refuse_email(arguments.get(parameter))
         path = spec["path"]
         for parameter in spec["path_parameters"]:
             value = str(arguments[parameter])
