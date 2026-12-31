@@ -8,7 +8,7 @@ module.exports=({test,assert,visit})=>{
     if(!finished){
       Object.assign(order.form.items[0],{product:17,unit:'cases',weight:'3'});
       await page.route('**/purchase-orders?product=17',route=>route.fulfill({
-        json:{units:['cases'],suggestions:{}},headers:{'Access-Control-Allow-Origin':'*'}
+        json:{units:['cases'],suggestions:{cases:{weight:'3',source:'product'}}},headers:{'Access-Control-Allow-Origin':'*'}
       }));
     }
     await page.route('**/purchase-orders?batch=1&order=example',route=>route.fulfill({
@@ -42,6 +42,33 @@ module.exports=({test,assert,visit})=>{
     await page.getByRole('button',{name:'New purchase order'}).waitFor();
     await page.click('[data-group=home]');
     await page.waitForSelector('#tab-operations.active');
+  });
+
+  test('The suggested purchase weight and its units follow the draft language without losing confirmation',async t=>{
+    const {page,warned}=await visit(t,url);
+    await openSample(page,false);
+    const source=page.locator('.pack-weight small');
+    assert.equal(await source.innerText(),'3 lb per case, saved on the product');
+    await page.getByLabel('Confirm this weight').check();
+    await page.click('#language');
+    assert.equal(await source.innerText(),'3 lb por cajón, guardado en el producto');
+    assert.equal(await page.getByLabel('lb por cajón').inputValue(),'3');
+    assert.equal(await page.getByLabel('Confirmar este peso').isChecked(),true);
+    assert.equal(await page.locator('.pack-weight strong').innerText(),'2 cajones × 3 lb = 6 lb');
+    await page.click('#language');
+    assert.equal(await source.innerText(),'3 lb per case, saved on the product');
+    await page.click('[data-group=home]');
+    warned();
+  });
+
+  test('The suggested weight uses the same readable input colors as quantity on a dark tablet',async t=>{
+    const {page}=await visit(t,url,{tablet:true});
+    await openSample(page,false);
+    const colors=field=>field.evaluate(el=>{
+      const style=getComputedStyle(el);
+      return [style.color,style.backgroundColor];
+    });
+    assert.deepEqual(await colors(page.getByLabel('lb per case')),await colors(page.getByLabel('Quantity',{exact:true})));
   });
 
   test('Changing language cannot silently discard edits to a finished purchase order',async t=>{

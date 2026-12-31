@@ -96,14 +96,16 @@
     }
     function drawWeight(){
       weightBox.replaceChildren();
-      const packs={cases:t('lb per case','lb por cajón'),boxes:t('lb per box','lb por caja'),bags:t('lb per bag','lb por saco')};
+      // The draft stays mounted across language changes. Translate again on each update.
+      const packs={cases:()=>t('lb per case','lb por cajón'),boxes:()=>t('lb per box','lb por caja'),bags:()=>t('lb per bag','lb por saco')};
       const u=item.unit;
-      if(!packs[u])return;
+      const weightLabel=packs[u];
+      if(!weightLabel)return;
       const suggestion=details.suggestions[u];
       if(item.confirmation && item.confirmation.source!=='typed' &&
           (item.confirmation.source!==suggestion?.source || item.weight!==suggestion?.weight))resetWeight();
       if(!item.weight && suggestion)item.weight=suggestion.weight;
-      const input=field(weightBox,item,'weight',packs[u]);
+      const input=field(weightBox,item,'weight',weightLabel());
       input.inputMode='decimal';
       const info=el('small','',weightBox);
       const total=el('strong','',weightBox);
@@ -118,7 +120,7 @@
         if(suggested){
           const day=suggestion.source.split(':')[1];
           const when=day?new Date(day+'T12:00:00Z').toLocaleDateString(ui.lang==='es'?'es-US':'en-US',{month:'long',day:'numeric',timeZone:'UTC'}):'';
-          source=fmt(item.weight)+' '+packs[u]+', '+(day?t('from the '+when+' delivery','de la entrega del '+when):t('saved on the product','guardado en el producto'));
+          source=fmt(item.weight)+' '+weightLabel()+', '+(day?t('from the '+when+' delivery','de la entrega del '+when):t('saved on the product','guardado en el producto'));
         }
         info.textContent=source;
         const valid=Number(item.weight)>0 && Number.isFinite(Number(item.weight));

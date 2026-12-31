@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-30 19:37 — Protect unfinished work and improve tablet readability in the layout preview (#515)
+- **File(s) changed:** `dashboard/office.js`, `dashboard/pallets.js`, `dashboard/purchase-orders.js`, `dashboard/layout-work.js`, `dashboard/*.html`, `tests/layout-cases/`, `tests/test_*.js`, `docs/ARCHITECTURE-MAP.md`, `docs/design/FL-Design-Standards-MASTER.md`, `docs/process/WORK-QUEUE.md`
+- **What changed:** Corrected when Office and Pallets warn before leaving, translated suggested purchase weights on language changes and improved tablet contrast in the preview. Added browser tests and refreshed page script versions. The shared switch stays off.
+- **Why:** Address the five remaining findings from the last review of #514 and two readability issues seen during tablet checks.
+
+---
+
 ## 2026-12-30 15:13 — Restore Low stock and protect unsaved work in the dashboard preview (#514)
 - **File(s) changed:** `dashboard/`, `tests/`, `docs/ARCHITECTURE-MAP.md`, `docs/design/FL-Design-Standards-MASTER.md`, `docs/process/WORK-QUEUE.md`
 - **What changed:** Home opens the low supplies behind its count. Recorded today opens the linked date by entry time. Dashboard sections retain edits. The preview guards unsaved orders, notes, entries and pallets in English and Spanish. It keeps reviewed PO corrections and purchase order drafts, and clears Office warnings on confirmed saves. Added 25 browser tests with synthetic data. FL_NEW_LAYOUT stays false.

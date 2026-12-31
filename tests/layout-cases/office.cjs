@@ -34,9 +34,6 @@ module.exports=({test,assert,visit})=>{
     await page.fill('#global-search','sample');
     await page.click('.shell-search-result');
     warned();
-    await page.click('#language');
-    warned();
-    assert.equal(await page.locator('html').getAttribute('lang'),'en');
     await page.click('[data-office-start=create_order]');
     warned();
     await page.selectOption('#office-action','create_order');
@@ -53,6 +50,24 @@ module.exports=({test,assert,visit})=>{
     await page.click('#language');
     await page.click('[data-group=home]');
     await page.waitForSelector('#tab-operations.active');
+  });
+
+  test('Reviewed PO language changes keep corrections and still protect real exits',async t=>{
+    const {page,warned,dialogs}=await reviewed(t);
+    await page.click('#language');
+    assert.deepEqual(dialogs,[]);
+    assert.equal(await page.locator('html').getAttribute('lang'),'es');
+    await page.click('[data-group=home]');
+    assert.deepEqual(dialogs.splice(0),[['confirm','Tienes cambios sin guardar. ¿Salir sin guardar?']]);
+    await page.click('#language');
+    assert.deepEqual(dialogs,[]);
+    assert.equal(await page.locator('html').getAttribute('lang'),'en');
+    await page.click('[data-group=home]');
+    warned();
+    await page.locator('#resolution').getByRole('button',{name:'Edit entry'}).click();
+    await page.waitForSelector('#so-review-po');
+    assert.equal(await page.inputValue('#so-review-po'),'CORRECTED');
+    assert.equal(await page.inputValue('.so-po-line [data-field=quantity]'),'4');
   });
 
   test('Reviewed PO on Arturo’s phone warns in Spanish and deliberate cancellation releases it',async t=>{
@@ -114,6 +129,28 @@ module.exports=({test,assert,visit})=>{
     await submit.click();
     await page.waitForSelector('[data-duplicate-result] .good');
     await page.click('[data-group=home]');
+    await page.waitForSelector('#tab-operations.active');
+  });
+
+  test('A refused duplicate cancellation warns until the order and note are both cleared',async t=>{
+    const {page,warned,dialogs}=await openAction(t,'cancel_duplicate');
+    const order=page.locator('[data-picker=order] input');
+    const note=page.locator('#duplicate-cancel textarea');
+    await order.fill('Example');
+    await page.click('[data-picker=order] .picker-options button');
+    await page.waitForSelector('[data-duplicate-confirm]:enabled');
+    await note.fill('Example reason');
+    await respond(page,'**/sales/orders/21/cancel/prepare',{ticket:'fixture',payload_hash:'fixture',
+      can_commit:false,blockers:[{message:'Example refusal'}]});
+    await page.click('[data-duplicate-confirm]');
+    await page.waitForSelector('[data-duplicate-result] .bad');
+    await order.clear();
+    await page.click('[data-group=home]');
+    warned();
+    assert.equal(await note.inputValue(),'Example reason');
+    await note.clear();
+    await page.click('[data-group=home]');
+    assert.deepEqual(dialogs,[]);
     await page.waitForSelector('#tab-operations.active');
   });
 
